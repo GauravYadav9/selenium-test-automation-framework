@@ -43,22 +43,22 @@ public class ConfigReader {
     }
 
     /**
-     * Gets a property with a priority-based lookup:
-     * 1. Java System Property (e.g., -Dkey=value)
-     * 2. config.properties file
+     * Resolves a property from JVM system properties, then
+     * {@code config.properties}, then the supplied default. Returned values
+     * are trimmed; {@code null} is preserved when no value or default exists.
      *
-     * @param key The property key to look up.
-     * @param defaultValue A default value if nothing is found.
-     * @return The found property value.
+     * @param key the property key.
+     * @param defaultValue fallback value if neither source contains the key.
+     * @return the trimmed value, or {@code null} if not found.
      */
     private static String getPropertyFromSources(String key, String defaultValue) {
         String value = System.getProperty(key);
         if (value != null) {
             logger.debug("Overriding property '{}' with System Property: '{}'", key, value);
-            return value;
+            return value.trim();
         }
-
-        return properties.getProperty(key, defaultValue);
+        String fileValue = properties.getProperty(key, defaultValue);
+        return fileValue != null ? fileValue.trim() : null;
     }
 
     /**
@@ -88,15 +88,15 @@ public class ConfigReader {
 
     /**
      * Retrieves a property value and converts it to an integer.
-     * Uses the default-supporting getProperty method.
+     * Returns 0 if the key is not found or the value is not a valid integer.
      *
-     * @param key The key of the property to retrieve.
-     * @return The property value as an int.
+     * @param key the property key to retrieve.
+     * @return the property value as an {@code int}, or 0 on parse failure.
      */
     public static int getPropertyAsInt(String key) {
         String value = getProperty(key, "0");
         try {
-            return Integer.parseInt(value.trim());
+            return Integer.parseInt(value);
         } catch (NumberFormatException e) {
             logger.error("Property '{}' value '{}' is not a valid integer. Defaulting to 0.", key, value, e);
             return 0;
@@ -104,9 +104,13 @@ public class ConfigReader {
     }
 
     /**
-     * Gets the application URL based on the 'env' system property (e.g., -Denv=QA).
-     * Falls back to the default 'application.url' if 'env' is not specified.
-     * @return The target application URL for the test run.
+     * Resolves the target application URL from the {@code -Denv} system property.
+     * If {@code -Denv} is not set, the default {@code application.url} is used,
+     * even when an {@code env} key exists in config.properties.
+     *
+     * @return the target application URL.
+     * @throws IllegalArgumentException if the environment name is invalid.
+     * @throws IllegalStateException if the environment URL is missing.
      */
     public static String getApplicationUrl() {
         String env = System.getProperty("env");
