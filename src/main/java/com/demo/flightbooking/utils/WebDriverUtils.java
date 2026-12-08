@@ -143,8 +143,8 @@ public class WebDriverUtils {
      */
     public void selectByVisibleText(By locator, String text) {
         logger.info("Selecting '{}' from dropdown: {}", text, locator);
+        WebElement selectElement = findElement(locator);
         try {
-            WebElement selectElement = findElement(locator);
             Select select = new Select(selectElement);
             select.selectByVisibleText(text);
             logger.info("Successfully selected '{}' from dropdown: {}", text, locator);
