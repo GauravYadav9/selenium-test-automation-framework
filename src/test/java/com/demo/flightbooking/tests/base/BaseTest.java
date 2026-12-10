@@ -61,6 +61,10 @@ public class BaseTest {
         if (oldSummary.exists() && !oldSummary.delete()) {
             suiteLogger.warn("Failed to delete old failure summary: {}", oldSummary.getAbsolutePath());
         }
+
+        // Clear failures left over from a previous suite in the same JVM so this
+        // run's summary starts clean.
+        failureSummaries.clear();
     }
 
     /**
@@ -154,9 +158,10 @@ public class BaseTest {
         // Add failure to summary for Jenkins email/dashboard (TestListener handles
         // ExtentReports)
         if (result.getStatus() == ITestResult.FAILURE) {
-            String failureMsg = result.getMethod().getMethodName()
-                    + " FAILED: " + result.getThrowable().getMessage().split("\n")[0];
-            failureSummaries.add(failureMsg);
+            Throwable failure = result.getThrowable();
+            String rawMessage = (failure != null) ? failure.getMessage() : null;
+            String firstLine = (rawMessage != null) ? rawMessage.split("\n")[0] : "no message";
+            failureSummaries.add(result.getMethod().getMethodName() + " FAILED: " + firstLine);
 
             methodLogger.error("Test failed: {}", result.getMethod().getMethodName());
         }
@@ -181,22 +186,34 @@ public class BaseTest {
             classLogger.info("ExtentReports flushed to disk.");
         }
 
+        // Drain the shared failure list once for this teardown. This prevents
+        // previously written entries from being appended again in serial execution.
+        // Note: the list is shared across classes, so this does not provide per-class
+        // ownership when TestNG runs classes in parallel.
+        List<String> classFailures;
+        synchronized (failureSummaries) {
+            classFailures = new ArrayList<>(failureSummaries);
+            failureSummaries.clear();
+        }
+
         // Write failure summary for reporting/CI visibility
         String suiteName = System.getProperty("test.suite", "default");
         String mergedSummaryFile = "reports/" + suiteName + "-failure-summary.txt";
 
-        if (!failureSummaries.isEmpty()) {
+        if (!classFailures.isEmpty()) {
             try {
                 File file = new File(mergedSummaryFile);
                 boolean created = file.getParentFile().mkdirs();
                 if (created) {
                     classLogger.info("Reports directory created.");
                 }
-                try (PrintWriter out = new PrintWriter(new FileWriter(file, true))) { // append mode
-                    failureSummaries.forEach(out::println);
+                try (PrintWriter out = new PrintWriter(new FileWriter(file, true))) { // append across drains
+                    classFailures.forEach(out::println);
                     classLogger.info("Failure summary appended to merged file: {}", mergedSummaryFile);
                 }
             } catch (IOException e) {
+                // The snapshot has already been removed from the shared list; a write
+                // failure here can lose these summary entries. See documented limitation.
                 classLogger.error("Failed to write to merged failure summary", e);
             }
         }
