@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RetryAnalyzer implements IRetryAnalyzer {
 
     private static final Logger logger = LogManager.getLogger(RetryAnalyzer.class);
-    private static final int MAX_RETRY_COUNT = ConfigReader.getPropertyAsInt("test.retry.maxcount");
+    private static final int MAX_RETRY_COUNT = resolveMaxRetryCount();
 
     // Track retry counts by invocation key; supports concurrent map access.
     private static final Map<String, Integer> retryCounts = new ConcurrentHashMap<>();
@@ -214,5 +214,33 @@ public class RetryAnalyzer implements IRetryAnalyzer {
      */
     private void logFailure(String testMethod, String exceptionType, String reason) {
         logger.error("[{}] Not retrying - {}: {}", testMethod, reason, exceptionType);
+    }
+
+    /**
+     * Resolves the {@code test.retry.maxcount} budget. Missing or invalid values
+     * default to one retry.
+     */
+    private static int resolveMaxRetryCount() {
+        String raw = ConfigReader.getProperty("test.retry.maxcount");
+        if (raw == null || raw.isBlank()) {
+            logger.warn("'test.retry.maxcount' is missing or blank. Defaulting to 1 retry.");
+            return 1;
+        }
+
+        final int configured;
+        try {
+            configured = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            logger.warn("'test.retry.maxcount'='{}' is not a valid integer. Defaulting to 1 retry.", raw);
+            return 1;
+        }
+
+        if (configured < 0) {
+            logger.warn("'test.retry.maxcount'={} is negative. Defaulting to 1 retry.", configured);
+            return 1;
+        }
+
+        logger.info("Retry budget (test.retry.maxcount) resolved to {}.", configured);
+        return configured;
     }
 }
