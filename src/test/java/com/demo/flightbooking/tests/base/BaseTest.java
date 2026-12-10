@@ -52,15 +52,14 @@ public class BaseTest {
         Logger suiteLogger = LogManager.getLogger(this.getClass());
 
         File logsDir = new File("logs");
-        if (!logsDir.exists()) {
-            logsDir.mkdirs();
+        if (!logsDir.exists() && !logsDir.mkdirs()) {
+            suiteLogger.warn("Failed to create logs directory: {}", logsDir.getAbsolutePath());
         }
         suiteLogger.info("Logs directory ensured.");
         String suiteName = System.getProperty("test.suite", "default");
         File oldSummary = new File("reports/" + suiteName + "-failure-summary.txt");
-        if (oldSummary.exists()) {
-            oldSummary.delete();
-            suiteLogger.info("Old failure summary deleted.");
+        if (oldSummary.exists() && !oldSummary.delete()) {
+            suiteLogger.warn("Failed to delete old failure summary: {}", oldSummary.getAbsolutePath());
         }
     }
 
@@ -81,7 +80,10 @@ public class BaseTest {
             String suiteName = System.getProperty("test.suite", "default");
 
             String reportPath = "reports/" + reportDir + "/";
-            new File(reportPath).mkdirs(); // Ensure folder exists
+            File reportFolder = new File(reportPath);
+            if (!reportFolder.exists() && !reportFolder.mkdirs()) {
+                classLogger.warn("Failed to create report directory: {}", reportFolder.getAbsolutePath());
+            }
 
             // File name like regression-chrome-report.html
             String reportFileName = suiteName + "-" + reportDir + "-report.html";
