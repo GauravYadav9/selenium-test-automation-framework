@@ -14,7 +14,7 @@ public final class MaskingUtil {
      * Masks a credit card number, showing only the last 4 digits. The mask
      * character '*' is repeated to match the original length of the number.
      * It handles nulls and cleans non-digit characters before masking.
-     * Example: "4111-1111 1111-1111" becomes "************4444"
+     * Example: "4111-1111-1111-1111" becomes "************1111"
      *
      * @param cardNumber The full credit card number, possibly with separators.
      * @return A masked card number, or null if the input is null.
@@ -43,7 +43,7 @@ public final class MaskingUtil {
      * Unlike {@link #maskCardNumber(String)}, this does NOT strip non-digit
      * characters,
      * making it suitable for passwords, CVVs, and any arbitrary sensitive text.
-     * Example: "5555666677778888" becomes "************8888"
+     * Example: "4111-1111-1111-1111" becomes "************1111"
      * Example: "MyP@ssw0rd!" becomes "*******0rd!"
      *
      * @param value The sensitive value to mask.
