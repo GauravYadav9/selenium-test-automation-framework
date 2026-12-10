@@ -170,17 +170,8 @@ public class RetryAnalyzer implements IRetryAnalyzer {
     }
 
     /**
-     * Atomically checks if the retry count for the given invocation key is below
-     * the specified maximum, and if so, increments it. Uses ConcurrentHashMap.compute()
-     * to ensure the read-check-increment is one indivisible operation per key.
-     *
-     * <p>The maxRetries parameter allows different retry policies per exception category:
-     * retryable exceptions use the configured MAX_RETRY_COUNT, while unknown exceptions
-     * are capped at 1 regardless of the configured maximum.</p>
-     *
-     * @param invocationKey stable key used to track retry counts for a logical test invocation
-     * @param maxRetries    the maximum retries allowed for this exception category
-     * @return the new retry count after increment, or -1 if the limit was already reached
+     * Atomically increments the retry count for {@code invocationKey} when it is
+     * below {@code maxRetries}. Returns -1 if the limit has already been reached.
      */
     private int tryIncrementRetryCount(String invocationKey, int maxRetries) {
         final int[] grantedCount = {-1};
