@@ -27,7 +27,7 @@ public class RetryAnalyzer implements IRetryAnalyzer {
     private static final Logger logger = LogManager.getLogger(RetryAnalyzer.class);
     private static final int MAX_RETRY_COUNT = ConfigReader.getPropertyAsInt("test.retry.maxcount");
 
-    // Track retries per-method-invocation (handles DataProvider and parallelism)
+    // Track retry counts by invocation key; supports concurrent map access.
     private static final Map<String, Integer> retryCounts = new ConcurrentHashMap<>();
 
     // Infrastructure/timing exceptions that benefit from retry
@@ -89,20 +89,26 @@ public class RetryAnalyzer implements IRetryAnalyzer {
             return false;
         }
 
-        // Check if this is a retryable infrastructure issue
+        // Check if this is a retryable infrastructure issue (atomic increment)
         if (isRetryable(throwable)) {
-            int newRetryCount = currentRetryCount + 1;
-            retryCounts.put(invocationKey, newRetryCount);
-            logDecision(testMethodName, throwable.getClass().getSimpleName(),
-                    newRetryCount, "retryable infrastructure issue");
-            return true;
+            int newCount = tryIncrementRetryCount(invocationKey, MAX_RETRY_COUNT);
+            if (newCount > 0) {
+                logDecision(testMethodName, throwable.getClass().getSimpleName(),
+                        newCount, "retryable infrastructure issue");
+                return true;
+            }
+            // Race condition: another thread exhausted retries between
+            // the fast-path check and the atomic increment
+            logFailure(testMethodName, throwable.getClass().getSimpleName(),
+                    "max retries reached");
+            return false;
         }
 
-        // Unknown exception - retry once to be safe
-        if (currentRetryCount == 0) {
-            retryCounts.put(invocationKey, 1);
+        // Unknown exception - retry once to be safe (atomic increment, capped at 1)
+        int newCount = tryIncrementRetryCount(invocationKey, 1);
+        if (newCount > 0) {
             logDecision(testMethodName, throwable.getClass().getSimpleName(),
-                    1, "unknown exception (retrying once)");
+                    newCount, "unknown exception (retrying once)");
             return true;
         }
 
@@ -164,8 +170,36 @@ public class RetryAnalyzer implements IRetryAnalyzer {
     }
 
     /**
-     * Generates a unique key for each test method invocation (handles DataProvider
-     * scenarios)
+     * Atomically checks if the retry count for the given invocation key is below
+     * the specified maximum, and if so, increments it. Uses ConcurrentHashMap.compute()
+     * to ensure the read-check-increment is one indivisible operation per key.
+     *
+     * <p>The maxRetries parameter allows different retry policies per exception category:
+     * retryable exceptions use the configured MAX_RETRY_COUNT, while unknown exceptions
+     * are capped at 1 regardless of the configured maximum.</p>
+     *
+     * @param invocationKey stable key used to track retry counts for a logical test invocation
+     * @param maxRetries    the maximum retries allowed for this exception category
+     * @return the new retry count after increment, or -1 if the limit was already reached
+     */
+    private int tryIncrementRetryCount(String invocationKey, int maxRetries) {
+        final int[] grantedCount = {-1};
+        retryCounts.compute(invocationKey, (key, currentCount) -> {
+            int count = (currentCount == null) ? 0 : currentCount;
+            if (count >= maxRetries) {
+                // Already at or beyond this category's limit — don't increment
+                return count;
+            }
+            int newCount = count + 1;
+            grantedCount[0] = newCount;
+            return newCount;
+        });
+        return grantedCount[0];
+    }
+
+    /**
+     * Generates a stable key for each test method invocation, used to track retry
+     * counts for a logical test invocation (handles DataProvider scenarios).
      */
     private String getInvocationKey(ITestResult result) {
         ITestNGMethod method = result.getMethod();
