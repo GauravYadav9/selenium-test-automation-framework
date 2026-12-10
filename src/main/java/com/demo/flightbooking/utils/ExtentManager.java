@@ -8,6 +8,10 @@ import com.aventstack.extentreports.ExtentTest;
  */
 public class ExtentManager {
 
+    private ExtentManager() {
+        // Utility class — prevent instantiation
+    }
+
     /**
      * A ThreadLocal variable to store the ExtentTest instance for each thread.
      */
