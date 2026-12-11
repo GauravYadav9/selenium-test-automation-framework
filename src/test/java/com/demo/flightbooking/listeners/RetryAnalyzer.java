@@ -77,7 +77,7 @@ public class RetryAnalyzer implements IRetryAnalyzer {
 
         // The null check remains as a safeguard
         if (throwable == null) {
-            return false; // No exception, don't retry
+            return false;
         }
 
         String testMethodName = result.getMethod().getMethodName();
@@ -200,18 +200,12 @@ public class RetryAnalyzer implements IRetryAnalyzer {
         return className + "#" + methodName + parameters;
     }
 
-    /**
-     * Logs retry decisions
-     */
     private void logDecision(String testMethod, String exceptionType, int attemptCount, String reason) {
         String status = attemptCount > 0 ? "RETRY" : "SKIP";
         logger.info("[{}] {} - {} ({}, retry {}/{})",
                 testMethod, reason, exceptionType, status, attemptCount, MAX_RETRY_COUNT);
     }
 
-    /**
-     * Logs final retry decisions
-     */
     private void logFailure(String testMethod, String exceptionType, String reason) {
         logger.error("[{}] Not retrying - {}: {}", testMethod, reason, exceptionType);
     }
