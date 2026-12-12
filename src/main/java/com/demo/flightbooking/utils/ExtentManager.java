@@ -3,8 +3,8 @@ package com.demo.flightbooking.utils;
 import com.aventstack.extentreports.ExtentTest;
 
 /**
- * Thread-safe manager for ExtentTest instances during parallel execution.
- * Associates test logs and results with their corresponding thread-local report entries.
+ * Thread-safe access to the current thread's ExtentTest. The shared
+ * ExtentReports document belongs to the suite and is flushed once at suite end.
  */
 public class ExtentManager {
 
