@@ -36,16 +36,17 @@ public class BaseTest {
 
     protected static final Logger logger = LogManager.getLogger(BaseTest.class);
 
-    // Thread-safe report instance for parallel execution (each browser runs in
-    // isolated thread)
-    private static final ThreadLocal<ExtentReports> extentReports = new ThreadLocal<>();
+    // One report instance per browser JVM. ExtentReports is thread-safe; each
+    // test thread keeps its own ExtentTest in ExtentManager.
+    private static volatile ExtentReports extentReports;
 
     // Shared list of failure summaries (thread-safe)
     protected static final List<String> failureSummaries = Collections.synchronizedList(new ArrayList<>());
 
     /**
-     * This method runs once before the entire test suite.
-     * It sets up the ExtentReports instance and configures the report's appearance.
+     * Suite start: ensures logs/ exists, deletes the previous run's failure
+     * summary, clears the shared failure list, and creates the single Extent
+     * report document for this browser JVM.
      */
     @BeforeSuite(alwaysRun = true)
     public void setUpSuite() {
@@ -65,49 +66,36 @@ public class BaseTest {
         // Clear failures left over from a previous suite in the same JVM so this
         // run's summary starts clean.
         failureSummaries.clear();
-    }
 
-    /**
-     * Runs once per {@literal <test>} tag in testng XML.
-     * Creates a unique ExtentSparkReporter per browser/stage.
-     */
-    @BeforeClass(alwaysRun = true)
-    public void setUpClass() {
-        if (extentReports.get() == null) {
-            Logger classLogger = LogManager.getLogger(this.getClass());
-
-            // Read browser from ConfigReader for report labeling only
-            String browser = ConfigReader.getProperty("browser", "chrome").toUpperCase();
-
-            // Determine suite and report directory (e.g., chrome or firefox)
-            String reportDir = System.getProperty("report.dir", browser.toLowerCase());
-            String suiteName = System.getProperty("test.suite", "default");
-
-            String reportPath = "reports/" + reportDir + "/";
-            File reportFolder = new File(reportPath);
-            if (!reportFolder.exists() && !reportFolder.mkdirs()) {
-                classLogger.warn("Failed to create report directory: {}", reportFolder.getAbsolutePath());
-            }
-
-            // File name like regression-chrome-report.html
-            String reportFileName = suiteName + "-" + reportDir + "-report.html";
-
-            // Create and configure ExtentSparkReporter
-            ExtentSparkReporter sparkReporter = new ExtentSparkReporter(reportPath + reportFileName);
-            sparkReporter.config().setOfflineMode(true);
-            sparkReporter.config()
-                    .setDocumentTitle("Test Report: " + suiteName.toUpperCase() + " - " + reportDir.toUpperCase());
-
-            // Create new ExtentReports and attach reporter
-            ExtentReports reports = new ExtentReports();
-            reports.attachReporter(sparkReporter);
-            reports.setSystemInfo("Tester", ConfigReader.getProperty("tester.name"));
-            reports.setSystemInfo("OS", System.getProperty("os.name"));
-            reports.setSystemInfo("Java Version", System.getProperty("java.version"));
-            extentReports.set(reports);
-
-            classLogger.info("Report will be generated at: {}{}", reportPath, reportFileName);
+        // ExtentReports is thread-safe in ExtentReports 5. One document per
+        // browser JVM lets all class and method threads add nodes without
+        // replacing each other's report file.
+        String browser = ConfigReader.getProperty("browser", "chrome").toUpperCase();
+        String reportDir = System.getProperty("report.dir", browser.toLowerCase());
+        String reportPath = "reports/" + reportDir + "/";
+        File reportFolder = new File(reportPath);
+        if (!reportFolder.exists() && !reportFolder.mkdirs()) {
+            suiteLogger.warn("Failed to create report directory: {}", reportFolder.getAbsolutePath());
         }
+
+        // File name like regression-chrome-report.html
+        String reportFileName = suiteName + "-" + reportDir + "-report.html";
+
+        // Create and configure ExtentSparkReporter
+        ExtentSparkReporter sparkReporter = new ExtentSparkReporter(reportPath + reportFileName);
+        sparkReporter.config().setOfflineMode(true);
+        sparkReporter.config()
+                .setDocumentTitle("Test Report: " + suiteName.toUpperCase() + " - " + reportDir.toUpperCase());
+
+        // Create the one ExtentReports document and attach the reporter
+        ExtentReports reports = new ExtentReports();
+        reports.attachReporter(sparkReporter);
+        reports.setSystemInfo("Tester", ConfigReader.getProperty("tester.name"));
+        reports.setSystemInfo("OS", System.getProperty("os.name"));
+        reports.setSystemInfo("Java Version", System.getProperty("java.version"));
+        extentReports = reports;
+
+        suiteLogger.info("Report will be generated at: {}{}", reportPath, reportFileName);
     }
 
     /**
@@ -141,8 +129,12 @@ public class BaseTest {
         Logger methodLogger = LogManager.getLogger(this.getClass());
         methodLogger.info("Browser set to: {} for test: {}", browser, method.getName());
 
-        // Create a test entry in report with browser label
-        ExtentTest test = extentReports.get().createTest(method.getName() + " - " + browser);
+        if (extentReports == null) {
+            throw new IllegalStateException("ExtentReports was not initialized for this suite.");
+        }
+
+        // Create a test entry in the shared report with browser label
+        ExtentTest test = extentReports.createTest(method.getName() + " - " + browser);
         ExtentManager.setTest(test);
         methodLogger.info("ExtentTest created for test: {} on {}", method.getName(), browser);
     }
@@ -174,17 +166,12 @@ public class BaseTest {
     }
 
     /**
-     * Runs once per {@literal <test>} tag completion.
-     * Flushes report and writes failure summary.
+     * Runs once per test class. Writes the failure summary. The shared report
+     * is flushed once at suite end.
      */
     @AfterClass(alwaysRun = true)
     public void tearDownClass() {
         Logger classLogger = LogManager.getLogger(this.getClass());
-
-        if (extentReports.get() != null) {
-            extentReports.get().flush();
-            classLogger.info("ExtentReports flushed to disk.");
-        }
 
         // Drain the shared failure list once for this teardown. This prevents
         // previously written entries from being appended again in serial execution.
@@ -216,6 +203,19 @@ public class BaseTest {
                 // failure here can lose these summary entries. See documented limitation.
                 classLogger.error("Failed to write to merged failure summary", e);
             }
+        }
+    }
+
+    /**
+     * Suite end: flushes the shared report after every class has written its
+     * failure summary.
+     */
+    @AfterSuite(alwaysRun = true)
+    public void tearDownSuite() {
+        Logger suiteLogger = LogManager.getLogger(BaseTest.class);
+        if (extentReports != null) {
+            extentReports.flush();
+            suiteLogger.info("ExtentReports flushed to disk.");
         }
     }
 }
