@@ -168,11 +168,13 @@ public class BaseTest {
             methodLogger.error("Test failed: {}", result.getMethod().getMethodName());
         }
 
-        DriverManager.quitDriver();
-        methodLogger.info("WebDriver quit after test: {}", result.getMethod().getMethodName());
-        ExtentManager.unload();
-
-        ThreadContext.clearAll();
+        try {
+            DriverManager.quitDriver();
+            methodLogger.info("WebDriver quit after test: {}", result.getMethod().getMethodName());
+        } finally {
+            ExtentManager.unload();
+            ThreadContext.clearAll();
+        }
     }
 
     /**
