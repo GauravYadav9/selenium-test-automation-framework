@@ -8,6 +8,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -40,8 +42,11 @@ public class BaseTest {
     // test thread keeps its own ExtentTest in ExtentManager.
     private static volatile ExtentReports extentReports;
 
-    // Shared list of failure summaries (thread-safe)
-    protected static final List<String> failureSummaries = Collections.synchronizedList(new ArrayList<>());
+    // Failure summaries keyed by the owning test class. Parallel classes drain
+    // only their own entries, and anything unclaimed is reported at suite end
+    // instead of being silently dropped.
+    private static final Map<Class<?>, List<String>> failureSummariesByClass = new ConcurrentHashMap<>();
+    private static final Object summaryWriteLock = new Object();
 
     /**
      * Suite start: ensures logs/ exists, deletes the previous run's failure
@@ -65,7 +70,7 @@ public class BaseTest {
 
         // Clear failures left over from a previous suite in the same JVM so this
         // run's summary starts clean.
-        failureSummaries.clear();
+        failureSummariesByClass.clear();
 
         // ExtentReports is thread-safe in ExtentReports 5. One document per
         // browser JVM lets all class and method threads add nodes without
@@ -153,7 +158,12 @@ public class BaseTest {
             Throwable failure = result.getThrowable();
             String rawMessage = (failure != null) ? failure.getMessage() : null;
             String firstLine = (rawMessage != null) ? rawMessage.split("\n")[0] : "no message";
-            failureSummaries.add(result.getMethod().getMethodName() + " FAILED: " + firstLine);
+            Class<?> owner = resolveOwner(result);
+            String entry = owner.getSimpleName() + "#" + result.getMethod().getMethodName()
+                    + " FAILED: " + firstLine;
+            failureSummariesByClass
+                    .computeIfAbsent(owner, key -> Collections.synchronizedList(new ArrayList<>()))
+                    .add(entry);
 
             methodLogger.error("Test failed: {}", result.getMethod().getMethodName());
         }
@@ -166,53 +176,86 @@ public class BaseTest {
     }
 
     /**
-     * Runs once per test class. Writes the failure summary. The shared report
-     * is flushed once at suite end.
+     * Runs once per test class. Writes only this class's failure summary. The
+     * shared report is flushed once at suite end.
      */
     @AfterClass(alwaysRun = true)
     public void tearDownClass() {
         Logger classLogger = LogManager.getLogger(this.getClass());
-
-        // Drain the shared failure list once for this teardown. This prevents
-        // previously written entries from being appended again in serial execution.
-        // Note: the list is shared across classes, so this does not provide per-class
-        // ownership when TestNG runs classes in parallel.
-        List<String> classFailures;
-        synchronized (failureSummaries) {
-            classFailures = new ArrayList<>(failureSummaries);
-            failureSummaries.clear();
+        List<String> classFailures = failureSummariesByClass.remove(getClass());
+        if (classFailures == null) {
+            return;
         }
 
-        // Write failure summary for reporting/CI visibility
+        List<String> entries;
+        synchronized (classFailures) {
+            entries = new ArrayList<>(classFailures);
+        }
+        if (entries.isEmpty()) {
+            return;
+        }
+        appendFailureSummary(getClass(), entries, classLogger);
+    }
+
+    /**
+     * Resolves the test class that owns a failure. The real class of the test
+     * class is the concrete subclass, even when the test method is inherited.
+     */
+    private static Class<?> resolveOwner(ITestResult result) {
+        if (result.getTestClass() != null && result.getTestClass().getRealClass() != null) {
+            return result.getTestClass().getRealClass();
+        }
+        if (result.getMethod() != null && result.getMethod().getRealClass() != null) {
+            return result.getMethod().getRealClass();
+        }
+        return BaseTest.class;
+    }
+
+    /**
+     * Appends entries to the merged failure summary. Appends are serialized
+     * across classes so parallel teardowns cannot interleave partial lines.
+     */
+    private static void appendFailureSummary(Class<?> owner, List<String> entries, Logger writeLogger) {
         String suiteName = System.getProperty("test.suite", "default");
         String mergedSummaryFile = "reports/" + suiteName + "-failure-summary.txt";
-
-        if (!classFailures.isEmpty()) {
+        synchronized (summaryWriteLock) {
             try {
                 File file = new File(mergedSummaryFile);
-                boolean created = file.getParentFile().mkdirs();
-                if (created) {
-                    classLogger.info("Reports directory created.");
+                if (file.getParentFile().mkdirs()) {
+                    writeLogger.info("Reports directory created.");
                 }
-                try (PrintWriter out = new PrintWriter(new FileWriter(file, true))) { // append across drains
-                    classFailures.forEach(out::println);
-                    classLogger.info("Failure summary appended to merged file: {}", mergedSummaryFile);
+                try (PrintWriter out = new PrintWriter(new FileWriter(file, true))) { // append across classes
+                    entries.forEach(out::println);
                 }
+                writeLogger.info("Failure summary appended for {} ({} entries): {}",
+                        owner.getSimpleName(), entries.size(), mergedSummaryFile);
             } catch (IOException e) {
-                // The snapshot has already been removed from the shared list; a write
-                // failure here can lose these summary entries. See documented limitation.
-                classLogger.error("Failed to write to merged failure summary", e);
+                writeLogger.error("Failed to write to merged failure summary for {}", owner.getSimpleName(), e);
             }
         }
     }
 
     /**
-     * Suite end: flushes the shared report after every class has written its
-     * failure summary.
+     * Suite end: flushes the shared report and writes any failure summaries that
+     * no class teardown claimed, so parallel classes cannot lose entries.
      */
     @AfterSuite(alwaysRun = true)
     public void tearDownSuite() {
         Logger suiteLogger = LogManager.getLogger(BaseTest.class);
+        failureSummariesByClass.forEach((owner, classFailures) -> {
+            if (failureSummariesByClass.remove(owner, classFailures)) {
+                List<String> entries;
+                synchronized (classFailures) {
+                    entries = new ArrayList<>(classFailures);
+                }
+                if (!entries.isEmpty()) {
+                    suiteLogger.warn(
+                            "Failure summary for {} was unclaimed by its class teardown ({} entries); writing at suite end.",
+                            owner.getSimpleName(), entries.size());
+                    appendFailureSummary(owner, entries, suiteLogger);
+                }
+            }
+        });
         if (extentReports != null) {
             extentReports.flush();
             suiteLogger.info("ExtentReports flushed to disk.");
