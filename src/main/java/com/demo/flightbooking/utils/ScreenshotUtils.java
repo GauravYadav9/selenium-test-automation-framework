@@ -33,14 +33,20 @@ public class ScreenshotUtils {
      *
      * @param driver   The WebDriver instance.
      * @param testName The name of the test for which the screenshot is being taken.
-     * @return The relative path to the saved screenshot file for embedding in reports.
+     * @return The relative path to the saved screenshot file, or {@code null}
+     *         when the screenshot could not be captured or saved.
      */
     public static String captureScreenshot(WebDriver driver, String testName) {
         // Create folder if it doesn’t exist
         File dir = new File(SCREENSHOT_DIR);
-        if (!dir.exists() && !dir.mkdirs()) {
-            throw new IllegalStateException(
-                    "Failed to create screenshot directory: " + SCREENSHOT_DIR);
+        try {
+            if (!dir.exists() && !dir.mkdirs()) {
+                logger.warn("Failed to create screenshot directory: {}", SCREENSHOT_DIR);
+                return null;
+            }
+        } catch (SecurityException e) {
+            logger.warn("Failed to create screenshot directory: {}", SCREENSHOT_DIR, e);
+            return null;
         }
 
         String browser = ConfigReader.getProperty("browser", "chrome");
@@ -50,12 +56,20 @@ public class ScreenshotUtils {
         String relativePath = "screenshots/" + fileName;
         String fullPath = SCREENSHOT_DIR + fileName;
 
-        File srcFile = ((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE);
+        File srcFile;
+        try {
+            srcFile = ((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE);
+        } catch (RuntimeException e) {
+            logger.warn("Failed to capture screenshot for {}", testName, e);
+            return null;
+        }
+
         try {
             FileUtils.copyFile(srcFile, new File(fullPath));
             logger.info("Screenshot saved: {}", fullPath);
         } catch (IOException e) {
-            logger.error("Failed to save screenshot to {}", fullPath, e);
+            logger.warn("Failed to save screenshot to {}", fullPath, e);
+            return null;
         }
 
         // Only return the relative path

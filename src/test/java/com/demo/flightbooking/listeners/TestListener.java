@@ -75,8 +75,14 @@ public class TestListener implements ITestListener, IAnnotationTransformer {
 						result.getMethod().getMethodName());
 
 				if (test != null) {
-					test.addScreenCaptureFromPath(
-							"../screenshots/" + new java.io.File(screenshotPath).getName());
+					if (screenshotPath != null) {
+						test.addScreenCaptureFromPath(
+								"../screenshots/" + new java.io.File(screenshotPath).getName());
+					} else {
+						test.log(Status.WARNING,
+								"No screenshot available for failed test: "
+										+ result.getMethod().getMethodName());
+					}
 				}
 			} else if (test != null) {
 				test.log(Status.WARNING,

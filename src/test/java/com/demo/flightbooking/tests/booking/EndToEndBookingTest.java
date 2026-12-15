@@ -79,7 +79,11 @@ public class EndToEndBookingTest extends BaseTest {
             test.pass("Flight booking (JSON) successful for: " + passenger.firstName() + " " + passenger.lastName());
             test.info("Confirmation ID: " + confirmationId);
             test.info("Total Amount: " + totalAmount);
-            test.addScreenCaptureFromPath("../screenshots/" + new java.io.File(screenshotPath).getName());
+            if (screenshotPath != null) {
+                test.addScreenCaptureFromPath("../screenshots/" + new java.io.File(screenshotPath).getName());
+            } else {
+                test.warning("Screenshot capture failed; no screenshot attached.");
+            }
         }
         logger.info("Flight booking (JSON) completed for passenger: {} {}", passenger.firstName(),
                 passenger.lastName());
@@ -145,7 +149,11 @@ public class EndToEndBookingTest extends BaseTest {
                     + passenger.lastName());
             test.info("Confirmation ID: " + confirmationId);
             test.info("Total Amount: " + totalAmount);
-            test.addScreenCaptureFromPath("../screenshots/" + new java.io.File(screenshotPath).getName());
+            if (screenshotPath != null) {
+                test.addScreenCaptureFromPath("../screenshots/" + new java.io.File(screenshotPath).getName());
+            } else {
+                test.warning("Screenshot capture failed; no screenshot attached.");
+            }
         }
         logger.info("Flight booking (CSV) completed for passenger: {} {}", passenger.firstName(),
                 passenger.lastName());
