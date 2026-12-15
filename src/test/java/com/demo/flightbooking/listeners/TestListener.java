@@ -26,11 +26,23 @@ public class TestListener implements ITestListener, IAnnotationTransformer {
 	@Override
 	@SuppressWarnings({ "rawtypes" })
 	public void transform(ITestAnnotation annotation, Class testClass, Constructor testConstructor, Method testMethod) {
-        // Scope retries to UI tests only
-        if (testClass != null && !testClass.getPackageName().contains(".tests.")) {
+		// Scope retries to UI tests only
+		Class<?> owner = testClass;
+		if (owner == null && testMethod != null) {
+			owner = testMethod.getDeclaringClass();
+		}
+		if (owner == null && testConstructor != null) {
+			owner = testConstructor.getDeclaringClass();
+		}
+		if (owner == null || !isUiTestPackage(owner.getPackageName())) {
 			return;
-        }
+		}
 		annotation.setRetryAnalyzer(RetryAnalyzer.class);
+	}
+
+	private static boolean isUiTestPackage(String packageName) {
+		return packageName.equals("com.demo.flightbooking.tests")
+				|| packageName.startsWith("com.demo.flightbooking.tests.");
 	}
 
 	@Override
