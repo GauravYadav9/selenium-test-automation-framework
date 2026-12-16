@@ -1,4 +1,4 @@
-@Library('jenkins-pipeline-library@v1.4.1') _
+@Library('jenkins-pipeline-library@v1.4.2') _
 
 def branchConfig = getBranchConfig()
 

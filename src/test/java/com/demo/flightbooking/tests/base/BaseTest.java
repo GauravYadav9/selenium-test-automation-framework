@@ -64,7 +64,7 @@ public class BaseTest {
         }
         suiteLogger.info("Logs directory ensured.");
         String suiteName = System.getProperty("test.suite", "default");
-        File oldSummary = new File("reports/" + suiteName + "-failure-summary.txt");
+        File oldSummary = new File(failureSummaryFileName(suiteName));
         if (oldSummary.exists() && !oldSummary.delete()) {
             suiteLogger.warn("Failed to delete old failure summary: {}", oldSummary.getAbsolutePath());
         }
@@ -220,7 +220,7 @@ public class BaseTest {
      */
     private static void appendFailureSummary(Class<?> owner, List<String> entries, Logger writeLogger) {
         String suiteName = System.getProperty("test.suite", "default");
-        String mergedSummaryFile = "reports/" + suiteName + "-failure-summary.txt";
+        String mergedSummaryFile = failureSummaryFileName(suiteName);
         synchronized (summaryWriteLock) {
             try {
                 File file = new File(mergedSummaryFile);
@@ -236,6 +236,15 @@ public class BaseTest {
                 writeLogger.error("Failed to write to merged failure summary for {}", owner.getSimpleName(), e);
             }
         }
+    }
+
+    /**
+     * Builds the per-browser failure summary path. Each browser container writes
+     * its own file, so artifact collection cannot replace one summary with another.
+     */
+    private static String failureSummaryFileName(String suiteName) {
+        String browser = ConfigReader.getProperty("browser", "chrome").toLowerCase();
+        return "reports/" + suiteName + "-" + browser + "-failure-summary.txt";
     }
 
     private static void ensureDirectory(File directory) throws IOException {
