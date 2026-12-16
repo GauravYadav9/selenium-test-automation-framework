@@ -1,4 +1,4 @@
-@Library('jenkins-pipeline-library@v1.4.0') _
+@Library('jenkins-pipeline-library@v1.4.1') _
 
 def branchConfig = getBranchConfig()
 
@@ -169,11 +169,11 @@ post {
                     sh "cp reports/chrome/${env.SUITE_TO_RUN}-chrome-report.html reports/chrome/index.html || echo 'Chrome report not found'"
                     sh "cp reports/firefox/${env.SUITE_TO_RUN}-firefox-report.html reports/firefox/index.html || echo 'Firefox report not found'"
                     junit testResults: '**/surefire-reports/**/*.xml', allowEmptyResults: true
-                    generateDashboard(env.SUITE_TO_RUN, "${env.BUILD_NUMBER}")
+                    def testResults = checkTestFailures()
+                    generateDashboard(env.SUITE_TO_RUN, "${env.BUILD_NUMBER}", testResults)
                     archiveAndPublishReports()
 
                     // === QUALITY GATE ENFORCEMENT ===
-                    def testResults = checkTestFailures()
                     def totalFailures = (testResults.failures ?: 0) + (testResults.errors ?: 0)
                     def maxFailures = params.QUALITY_GATE_THRESHOLD ?
                         params.QUALITY_GATE_THRESHOLD.toInteger() : 0

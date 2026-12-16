@@ -1,10 +1,11 @@
 package com.demo.flightbooking.tests.base;
 
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -223,17 +224,26 @@ public class BaseTest {
         synchronized (summaryWriteLock) {
             try {
                 File file = new File(mergedSummaryFile);
-                if (file.getParentFile().mkdirs()) {
-                    writeLogger.info("Reports directory created.");
+                File directory = file.getParentFile();
+                if (directory != null) {
+                    ensureDirectory(directory);
                 }
-                try (PrintWriter out = new PrintWriter(new FileWriter(file, true))) { // append across classes
-                    entries.forEach(out::println);
-                }
+                Files.write(file.toPath(), entries, StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 writeLogger.info("Failure summary appended for {} ({} entries): {}",
                         owner.getSimpleName(), entries.size(), mergedSummaryFile);
             } catch (IOException e) {
                 writeLogger.error("Failed to write to merged failure summary for {}", owner.getSimpleName(), e);
             }
+        }
+    }
+
+    private static void ensureDirectory(File directory) throws IOException {
+        if (directory.isDirectory()) {
+            return;
+        }
+        if (!directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("Failed to create directory: " + directory.getAbsolutePath());
         }
     }
 
