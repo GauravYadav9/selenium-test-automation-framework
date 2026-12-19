@@ -106,8 +106,8 @@ public class BaseTest {
 
     /**
      * This method runs before each test method.
-     * It initializes the WebDriver instance for the current thread and creates a
-     * new test entry in the ExtentReport.
+     * Creates an Extent test entry and initializes the logging context.
+     * DriverManager creates the WebDriver on the first getDriver() call.
      *
      * @param method The test method that is about to be run.
      */
@@ -122,7 +122,7 @@ public class BaseTest {
         // Read browser from ConfigReader for MDC context and report labeling only
         String browser = ConfigReader.getProperty("browser", "chrome").toUpperCase();
 
-        // Set thread name for log4j %X{thread} pickup
+        // Set a descriptive thread name for Log4j's %t pattern
         String customThreadName = "TestNG-test-" + mdcSuite.toLowerCase() + "-" + browser.toLowerCase() + "-"
                 + Thread.currentThread().threadId();
         Thread.currentThread().setName(customThreadName);
@@ -147,7 +147,7 @@ public class BaseTest {
 
     @AfterMethod(alwaysRun = true)
     public void tearDown(ITestResult result) {
-        // Use logger after MDC is still set (cleared at the end)
+        // quitDriver() removes the browser MDC key before the WebDriver quit log.
         Logger methodLogger = LogManager.getLogger(this.getClass());
 
         // Report logging is handled by TestListener.

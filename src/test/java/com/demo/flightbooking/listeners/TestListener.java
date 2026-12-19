@@ -63,12 +63,12 @@ public class TestListener implements ITestListener, IAnnotationTransformer {
 
 	@Override
 	public void onTestFailure(ITestResult result) {
-		// Check if retry analyzer will retry this failure — suppress intermediate reports
+		// Defensive: retried attempts arrive at onTestSkipped().
 		Object analyzer = result.getMethod().getRetryAnalyzer(result);
 
 		if (analyzer instanceof RetryAnalyzer retryAnalyzer
 				&& retryAnalyzer.willRetry(result)) {
-			return; // Suppress intermediate failure — only report final attempt
+			return;
 		}
 
 		// Only process final failures (after all retries exhausted)
