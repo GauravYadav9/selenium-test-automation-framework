@@ -59,6 +59,37 @@ options {
             }
         }
 
+        stage('Unit Tests') {
+            when {
+                expression { return env.BRANCH_NAME in branchConfig.pipelineBranches }
+            }
+            agent {
+                docker {
+                    image 'flight-booking-agent-prewarmed:latest'
+                    alwaysPull false
+                    args '--entrypoint=""'
+                }
+            }
+            steps {
+                cleanWs()
+                checkout scm
+                script {
+                    def unitStatus = sh(
+                        script: "mvn -P force-local-cache clean test -P unit -DfailIfNoTests=true -Dsurefire.reportsDirectory=target/unit/surefire-reports",
+                        returnStatus: true
+                    )
+                    try {
+                        junit testResults: 'target/unit/surefire-reports/TEST-*.xml', allowEmptyResults: true
+                    } finally {
+                        sh 'rm -rf target/unit'
+                    }
+                    if (unitStatus != 0) {
+                        error("Unit Tests failed: Maven exited with status ${unitStatus}.")
+                    }
+                }
+            }
+        }
+
         stage('Initialize & Start Grid') {
             when {
                 expression { return env.BRANCH_NAME in branchConfig.pipelineBranches }
@@ -207,8 +238,8 @@ post {
                     }
 
                     echo "Stashing reports for notification step."
-                    stash name: 'email-reports', includes: 'reports/**'
-                    stash name: 'qase-results', includes: '**/testng-results.xml'
+                    stash name: 'email-reports', includes: 'reports/**', allowEmpty: true
+                    stash name: 'qase-results', includes: '**/testng-results.xml', allowEmpty: true
                 }
 
                 // Unified notifications (Controller context)

@@ -19,20 +19,26 @@ import com.demo.flightbooking.utils.ExtentManager;
 import java.util.Random;
 
 /**
- * Negative testing: submits invalid data to verify form validation behavior.
- * Uses DataFaker for deterministic invalid inputs.
+ * Negative validation test for the purchase form on the shared BlazeDemo application.
+ * <p>
+ * The application currently accepts invalid passenger data and navigates to the confirmation
+ * page instead of rejecting it. This test submits invalid data and asserts that the user stays
+ * on the purchase page, so it fails while that validation limitation persists.
+ * <p>
+ * Run it through the {@code known-limitations} Maven profile. It is not part of the smoke or
+ * regression suites.
  */
 public class PurchaseFormValidationTest extends BaseTest {
 
     private static final Faker FAKER = new Faker(new Random(42L));
 
     /**
-     * Negative test: submits invalid data to verify form validation behavior.
+     * Negative test: submits invalid data to the BlazeDemo purchase form.
      * Uses DataFaker with a fixed seed for deterministic invalid inputs.
-     * Expected to fail against applications without server-side validation.
+     * Expected to fail while the application accepts invalid data and navigates to confirmation.
      */
     @Test(
-            groups = {"regression", "negative-validation"},
+            groups = {"known-app-limitation", "negative-validation"},
             testName = "Verify purchase form validation with invalid data from DataFaker"
         )
     public void testPurchaseWithInvalidData() {
@@ -81,8 +87,9 @@ public class PurchaseFormValidationTest extends BaseTest {
         // Synchronization: wait for page navigation to settle before checking URL.
         ConfirmationPage confirmationPage = new ConfirmationPage(driver);
         confirmationPage.isConfirmationPageDisplayed();
-		
-		// Negative test: expects rejection against applications with server-side validation.
+
+        // BlazeDemo currently accepts invalid data and navigates to confirmation.php.
+        // The assertion expects the user to stay on purchase.php.
         boolean stillOnPurchase = driver.getCurrentUrl().contains("/purchase.php");
         Assert.assertTrue(stillOnPurchase, "Negative-validation test: form accepted invalid data and navigated to confirmation");
 

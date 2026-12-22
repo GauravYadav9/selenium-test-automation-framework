@@ -23,21 +23,24 @@ This document outlines the policies, behaviors, and operational procedures for t
 
 - **smoke suite**: A small set of critical-path tests. Runs automatically on pushes to all branches.
 - **regression suite**: A comprehensive suite of all tests. Intended to be run on protected branches before a release.
+- **unit suite**: 19 unit tests for framework utilities and AI components (`MaskingUtilTest`, `AiFailureAnalyzerTest`, `AiDataGeneratorTest`). Runs in the `Unit Tests` stage before the Grid starts; no browser is required.
+- **known-limitations suite**: Documents a known limitation of the shared BlazeDemo application. Not part of smoke, regression, or normal Jenkins builds; expected to fail while the limitation persists.
 - **Parallel Execution**: Cross-browser execution is achieved via Jenkins parallel stages, where each browser runs in a separate Docker container connected to the same Selenium Grid.
 
 ### Pipeline Execution Flow
 
 1. **Determine Suite** — Selects smoke or regression based on branch and parameters
 2. **Build Agent Image** — Conditionally rebuilds the Docker agent image if dependency or Dockerfile changes are detected; skips if current
-3. **Initialize & Start Grid** — Creates isolated Docker network, starts Selenium Grid, validates health
-4. **Approval Gate** — Optional manual approval for regression on protected branches
-5. **Parallel Tests** — Chrome and Firefox execute simultaneously in separate containers
-6. **Artifact Isolation** — Per-browser surefire reports are isolated (POM binding + bash mv); per-browser logs are renamed and stashed
-7. **Report Aggregation** — Surefire XMLs from both browsers are unstashed to distinct paths; per-browser logs are concatenated into a single `automation.log` for AI context
-8. **Quality Gate** — Evaluates aggregated test results against threshold
-9. **AI Analysis** — Optional, non-blocking failure analysis (branch-gated)
-10. **Notifications** — Email sent on status changes; Qase results published
-11. **Cleanup** — Grid shutdown, container removal, workspace cleanup (guaranteed)
+3. **Unit Tests** — Runs the `unit` suite (19 tests) in the prewarmed agent image; a non-zero Maven exit fails the stage before the Grid starts
+4. **Initialize & Start Grid** — Creates isolated Docker network, starts Selenium Grid, validates health
+5. **Approval Gate** — Optional manual approval for regression on protected branches
+6. **Parallel Tests** — Chrome and Firefox execute simultaneously in separate containers
+7. **Artifact Isolation** — Per-browser surefire reports are isolated (POM binding + bash mv); per-browser logs are renamed and stashed
+8. **Report Aggregation** — Surefire XMLs from both browsers are unstashed to distinct paths; per-browser logs are concatenated into a single `automation.log` for AI context
+9. **Quality Gate** — Evaluates aggregated test results against threshold
+10. **AI Analysis** — Optional, non-blocking failure analysis (branch-gated)
+11. **Notifications** — Email sent on status changes; Qase results published
+12. **Cleanup** — Grid shutdown, container removal, workspace cleanup (guaranteed)
 
 ## 3. Pipeline Features
 
@@ -151,6 +154,12 @@ For manual rebuilds (e.g., during local development), rebuild after:
 # Run the default (smoke) test suite on default chrome browser
 mvn clean test -Dselenium.grid.enabled=false
 
+# Run the unit suite (19 tests; no browser or Grid required)
+mvn clean test -P unit -DfailIfNoTests=true
+
+# Run the known-limitations suite (expected to exit non-zero while the BlazeDemo limitation persists)
+mvn clean test -P known-limitations -Dselenium.grid.enabled=false
+
 # Run the regression suite by activating its profile
 mvn clean test -P regression -Dselenium.grid.enabled=false
 
@@ -160,6 +169,10 @@ mvn clean test -Dgroups=smoke -Dselenium.grid.enabled=false
 # Run with a specific browser
 mvn clean test -Dbrowser=firefox -Dselenium.grid.enabled=false
 ```
+
+Activating `-P unit` or `-P known-limitations` deactivates the default-active `smoke` profile: Maven disables an `activeByDefault` profile when another profile in the same POM is activated.
+
+Maven exits non-zero when tests fail, locally and in CI. `mvn test -P known-limitations` is expected to exit non-zero while the known application limitation persists.
 
 ## 7. Dependencies & Prerequisites
 
@@ -181,31 +194,37 @@ The following credential IDs must be available in Jenkins for the pipeline to fu
 
 ### Common Issues
 
-#### 1. Maven 'BUILD SUCCESS' vs. Jenkins 'UNSTABLE' Status
+#### 1. Maven 'BUILD FAILURE' vs. Jenkins 'UNSTABLE' or 'FAILURE' Status
 
-- **Symptom**: The Maven console output shows `BUILD SUCCESS`, but the Jenkins build is marked as `UNSTABLE`.
-- **Explanation**: This is intended. Maven is configured with `<testFailureIgnore>true</testFailureIgnore>` to ensure it always finishes and generates reports. Jenkins then reads these reports and correctly marks the build `UNSTABLE` if it finds test failures.
-- **Action**: No action needed. This indicates the pipeline worked, but tests failed.
+- **Symptom**: The Maven console output for a browser run shows `BUILD FAILURE`, but Jenkins reports `UNSTABLE` on feature branches or `FAILURE` on `main` and `enhancements`.
+- **Explanation**: This is expected. `pom.xml` does not set `<testFailureIgnore>true</testFailureIgnore>`, so Maven exits non-zero when tests fail and local runs report failures through the exit code. In Jenkins, the browser Maven commands capture the exit code with `returnStatus: true` so report collection continues; the quality gate then reads the Surefire XML and decides `UNSTABLE` (feature branches) or `FAILURE` (protected branches) from the actual test results.
+- **Action**: No action needed. Read the Surefire reports and quality gate output to see which tests failed; judge the build from the Jenkins result, not the Maven exit code.
 
-#### 2. Dependency Resolution Issues
+#### 2. Unit Tests Stage Fails
+
+- **Symptom**: The `Unit Tests` stage fails before `Initialize & Start Grid`, and no browser tests run.
+- **Explanation**: The stage runs the `unit` profile and fails the build when Maven exits non-zero. Reports from `target/unit/surefire-reports/` are published before the stage fails. The known-limitations suite is not part of this stage.
+- **Action**: Fix the failing unit test or compilation error and re-run. Locally, run `mvn clean test -P unit -DfailIfNoTests=true` and check the exit code or Surefire report.
+
+#### 3. Dependency Resolution Issues
 
 - **Symptom**: The build fails with a "dependency not found" error.
 - **Explanation**: The `pom.xml` was likely updated with a new dependency, but the pre-warmed Docker image was not rebuilt. Note: The pipeline's `buildAgentImage()` stage should catch this automatically on the next run if `pom.xml` is in the changeset.
 - **Solution**: If the automatic rebuild did not trigger (e.g., first build on a new agent), manually rebuild the `flight-booking-agent-prewarmed:latest` image and re-run the build.
 
-#### 3. Test Failures on Protected Branches
+#### 4. Test Failures on Protected Branches
 
 - **Symptom**: The build is marked as `FAILURE` when tests fail on `main` or `enhancements`.
 - **Explanation**: This is by design to enforce quality on protected branches.
 - **Action**: Fix the failing tests in feature branch before merging.
 
-#### 4. Docker/Network Errors
+#### 5. Docker/Network Errors
 
 - **Symptom**: The build fails with a connection error or a Docker daemon error.
 - **Explanation**: This can occur due to stale Docker networks or containers from previous runs. The pipeline enforces deterministic network lifecycle (teardown → create → connect) via `startDockerGrid()` to prevent this, but manual intervention may be needed if the cleanup stage was interrupted.
 - **Action**: Run `docker network prune` and `docker container prune` on the build agent, then re-run the pipeline.
 
-#### 5. Grid Connection Issues
+#### 6. Grid Connection Issues
 
 - **Symptom**: Tests fail to connect to Selenium Grid.
 - **Check**: Verify Grid containers are running using `docker ps`.

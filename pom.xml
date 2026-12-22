@@ -145,8 +145,6 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven.surefire.version}</version>
                 <configuration>
-                    <!-- Allow build to succeed even when tests fail (for UNSTABLE status) -->
-                    <testFailureIgnore>true</testFailureIgnore>
                     <useSystemClassLoader>false</useSystemClassLoader>
                     <workingDirectory>${basedir}</workingDirectory>
                     <reportsDirectory>${surefire.reportsDirectory}</reportsDirectory>
@@ -192,6 +190,46 @@
             <id>regression</id>
             <properties>
                 <suiteXmlFile>src/test/resources/test-suites/testng-regression.xml</suiteXmlFile>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <suiteXmlFiles>
+                                <suiteXmlFile>${suiteXmlFile}</suiteXmlFile>
+                            </suiteXmlFiles>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <profile>
+            <id>unit</id>
+            <properties>
+                <suiteXmlFile>src/test/resources/test-suites/testng-unit.xml</suiteXmlFile>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <suiteXmlFiles>
+                                <suiteXmlFile>${suiteXmlFile}</suiteXmlFile>
+                            </suiteXmlFiles>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <profile>
+            <id>known-limitations</id>
+            <properties>
+                <suiteXmlFile>src/test/resources/test-suites/testng-known-limitations.xml</suiteXmlFile>
             </properties>
             <build>
                 <plugins>

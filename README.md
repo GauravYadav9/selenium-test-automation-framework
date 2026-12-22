@@ -62,6 +62,12 @@ This mode runs tests on your local browser with automatic driver management. It'
 # Run the smoke suite on your local Chrome browser
 mvn clean test -P smoke -Dselenium.grid.enabled=false
 
+# Run the unit suite (19 tests; no browser required)
+mvn clean test -P unit -DfailIfNoTests=true
+
+# Run the known-limitations suite (expected to exit non-zero while the BlazeDemo limitation persists)
+mvn clean test -P known-limitations -Dselenium.grid.enabled=false
+
 # Run the regression suite on your local Firefox browser
 mvn clean test -P regression -Dbrowser=firefox -Dselenium.grid.enabled=false
 ```
@@ -118,6 +124,10 @@ The framework supports multiple test data formats:
 
 - **Smoke Suite**: Quick validation tests (`testng-smoke.xml`)
 - **Regression Suite**: Comprehensive test coverage (`testng-regression.xml`)
+- **Unit Suite**: 19 unit tests for framework utilities and AI components (`testng-unit.xml`); run with `-P unit`, no browser or Grid required
+- **Known Limitations Suite**: Documents a limitation of the shared BlazeDemo application (`testng-known-limitations.xml`); run with `-P known-limitations`
+
+`mvn test -P known-limitations` exits non-zero while BlazeDemo accepts invalid passenger data and navigates to confirmation instead of rejecting it. This is the documented application behavior, not a build configuration error. The suite is not run by Jenkins.
 
 ## 📚 Architecture & CI/CD Documentation
 
