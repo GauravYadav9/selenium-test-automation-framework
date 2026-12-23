@@ -121,16 +121,20 @@ public class AiDataGenerator {
     }
 
     /**
-     * Sanitizes a field value for CSV output.
+     * Sanitizes a field value for single-line, unquoted CSV output.
      * - Replaces nulls with empty string
-     * - Replaces commas with spaces to prevent column shifts
      * - Trims whitespace
+     * - Replaces commas with spaces to prevent column shifts
+     * - Replaces CR/LF sequences with a single space to prevent row breaks
+     * - Leaves quotation marks unchanged
      */
     private String sanitize(String value) {
         if (value == null)
             return "";
-        // Replace commas to maintain CSV column integrity
-        return value.trim().replace(",", " ");
+        // Replace commas and line breaks to maintain CSV row and column integrity
+        return value.trim()
+                .replace(",", " ")
+                .replaceAll("[\\r\\n]+", " ");
     }
 
     /**
