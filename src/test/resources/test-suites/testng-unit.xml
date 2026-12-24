@@ -6,6 +6,8 @@
             <class name="com.demo.flightbooking.utils.MaskingUtilTest"/>
             <class name="com.demo.flightbooking.ai.AiFailureAnalyzerTest"/>
             <class name="com.demo.flightbooking.ai.AiDataGeneratorTest"/>
+            <class name="com.demo.flightbooking.ai.AiTestSummaryGeneratorTest"/>
+            <class name="com.demo.flightbooking.ai.AiModelFactoryTest"/>
         </classes>
     </test>
 </suite>

@@ -1,5 +1,6 @@
 package com.demo.flightbooking.ai;
 
+import com.demo.flightbooking.utils.MaskingUtil;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.service.AiServices;
 
@@ -20,13 +21,26 @@ public class AiTestSummaryGenerator {
     private static final Logger logger = LogManager.getLogger(AiTestSummaryGenerator.class);
 
     private final TestSummaryService service;
+    private final Path reportsDir;
+    private final Path reportPath;
 
     public AiTestSummaryGenerator() {
         this(AiModelFactory.create());
     }
 
     public AiTestSummaryGenerator(ChatModel model) {
-        this.service = AiServices.create(TestSummaryService.class, model);
+        this(AiServices.create(TestSummaryService.class, model),
+                Paths.get("target", "surefire-reports"),
+                Paths.get("target", "ai-summary-report.md"));
+    }
+
+    /**
+     * Creates a summary generator with injected service and report paths.
+     */
+    AiTestSummaryGenerator(TestSummaryService service, Path reportsDir, Path reportPath) {
+        this.service = service;
+        this.reportsDir = reportsDir;
+        this.reportPath = reportPath;
     }
 
     /**
@@ -43,7 +57,8 @@ public class AiTestSummaryGenerator {
             return null;
         }
 
-        String summary = service.generateSummary(testData);
+        String maskedTestData = MaskingUtil.maskLogContent(testData);
+        String summary = service.generateSummary(maskedTestData);
 
         if (summary == null || summary.isBlank()) {
             logger.warn("AI returned empty summary — skipping report generation");
@@ -57,7 +72,7 @@ public class AiTestSummaryGenerator {
      * Reads surefire XML reports for summary input.
      */
     private String readSurefireReports() {
-        Path dir = Paths.get("target", "surefire-reports");
+        Path dir = reportsDir;
 
         if (!Files.exists(dir)) {
             return "";
@@ -91,7 +106,7 @@ public class AiTestSummaryGenerator {
     }
 
     private Path writeReport(String summary) {
-        Path path = Paths.get("target", "ai-summary-report.md");
+        Path path = reportPath;
 
         String content = """
                 # AI Test Execution Summary

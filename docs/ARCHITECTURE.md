@@ -126,7 +126,7 @@
   - **Generator**: Orchestrates the workflow (config, model selection, output)
   - **Service**: Contains the LLM prompt engineering and response parsing
   - **Runner**: CLI entry point for standalone execution
-- **Unit Tests**: `MaskingUtilTest`, `AiDataGeneratorTest`, `AiFailureAnalyzerTest` — framework utilities and AI components; AI tests are mock-based and need no LLM
+- **Unit Tests**: `MaskingUtilTest`, `AiDataGeneratorTest`, `AiFailureAnalyzerTest`, `AiTestSummaryGeneratorTest`, `AiModelFactoryTest` — framework utilities and AI components; AI tests are mock-based and need no LLM
 
 ## Design Patterns
 

@@ -54,10 +54,7 @@ public class AiModelFactory {
                 }
                 String model = ConfigReader.getProperty("ai.openai.model", "gpt-4o");
                 logger.info("Using OpenAI provider with model: {}", model);
-                yield OpenAiChatModel.builder()
-                        .apiKey(apiKey)
-                        .modelName(model)
-                        .temperature(temperature)
+                yield configureOpenAiBuilder(OpenAiChatModel.builder(), apiKey, model, temperature)
                         .build();
             }
             case "ollama" -> {
@@ -82,7 +79,22 @@ public class AiModelFactory {
                             ". Supported: 'ollama' (local, free) or 'openai' (cloud, paid)");
         };
     }
-    
+
+    /**
+     * Configures the OpenAI builder with shared model settings and the explicit request timeout.
+     */
+    static OpenAiChatModel.OpenAiChatModelBuilder configureOpenAiBuilder(
+            OpenAiChatModel.OpenAiChatModelBuilder builder,
+            String apiKey,
+            String model,
+            double temperature) {
+        return builder
+                .apiKey(apiKey)
+                .modelName(model)
+                .temperature(temperature)
+                .timeout(Duration.ofSeconds(300));
+    }
+
     /**
     * Returns the configured model name based on the active provider.
     * Used for report metadata to ensure reporting matches runtime.

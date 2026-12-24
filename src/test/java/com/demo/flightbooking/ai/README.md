@@ -50,6 +50,7 @@ Test Execution → Reports Generated → AI Analysis (Failure / Summary) → Out
 | Class | Role |
 |---|---|
 | `AiModelFactory` | Centralized factory for ChatModel instances. Handles provider switching (Ollama/OpenAI), temperature, and JSON schema configuration. |
+| `AiModelFactoryTest` | Unit tests with a recording `OpenAiChatModelBuilder`; verifies OpenAI timeout wiring without network access |
 
 ---
 
@@ -105,6 +106,7 @@ Generates human-readable, executive-level summaries of test execution results.
 | `AiTestSummaryGenerator` | Orchestrator — reads Surefire XML, calls LLM, writes summary report |
 | `TestSummaryService` | LangChain4j service interface — classification and observation quality rules |
 | `TestSummaryRunner` | CLI entry point |
+| `AiTestSummaryGeneratorTest` | Unit tests with a capturing stub service; verifies summary input masking and report output |
 
 ---
 
@@ -113,6 +115,7 @@ Generates human-readable, executive-level summaries of test execution results.
 | File | Capability |
 |---|---|
 | `AiModelFactory` | Shared Infrastructure |
+| `AiModelFactoryTest` | Shared Infrastructure |
 | `AiDataGenerator` | Data Generation |
 | `PassengerDataService` | Data Generation |
 | `AiDataRunner` | Data Generation |
@@ -125,5 +128,6 @@ Generates human-readable, executive-level summaries of test execution results.
 | `ScenarioGeneratorService` | Scenario Design |
 | `ScenarioGeneratorRunner` | Scenario Design |
 | `AiTestSummaryGenerator` | Executive Reporting |
+| `AiTestSummaryGeneratorTest` | Executive Reporting |
 | `TestSummaryService` | Executive Reporting |
 | `TestSummaryRunner` | Executive Reporting |
