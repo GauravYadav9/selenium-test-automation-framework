@@ -72,20 +72,34 @@ mvn clean test -P known-limitations -Dselenium.grid.enabled=false
 mvn clean test -P regression -Dbrowser=firefox -Dselenium.grid.enabled=false
 ```
 
-**B) Dockerized Selenium Grid Execution**
+**B) Dockerized Selenium Grid Execution (Local)**
 
-This mode is used by the CI/CD pipeline and is ideal for running the full regression suite across multiple browsers in parallel.
+`docker-compose-grid.yml` is the Jenkins CI contract: it joins an externally managed Docker network (`NETWORK_NAME`) and does not publish the Hub port to the host. For local Docker Desktop runs, start an isolated Grid with the same pinned images and node settings using manual `docker run` commands:
 
 ```bash
-# 1. Start the Selenium Grid in the background
-docker-compose -f docker-compose-grid.yml up -d
+# 1. Create an isolated local network
+docker network create selenium-local-grid
 
-# 2. Run the smoke suite against the grid (defaults to Chrome)
-mvn clean test -P smoke -Dselenium.grid.enabled=true
+# 2. Start the Grid Hub and publish port 4444 to the host
+docker run -d --name selenium-hub --network selenium-local-grid -p 4444:4444 -e GRID_TIMEOUT=60 -e GRID_CLEAN_UP_CYCLE=60 selenium/hub:4.27
 
-# 3. Shut down the grid when you're finished
-docker-compose -f docker-compose-grid.yml down
+# 3. Register one Chrome node and one Firefox node with the Hub
+docker run -d --name selenium-chrome --network selenium-local-grid --shm-size=2g -e SE_EVENT_BUS_HOST=selenium-hub -e SE_EVENT_BUS_PUBLISH_PORT=4442 -e SE_EVENT_BUS_SUBSCRIBE_PORT=4443 -e SE_NODE_OVERRIDE_MAX_SESSIONS=true -e SE_NODE_MAX_SESSIONS=1 selenium/node-chromium:4.27
+docker run -d --name selenium-firefox --network selenium-local-grid --shm-size=2g -e SE_EVENT_BUS_HOST=selenium-hub -e SE_EVENT_BUS_PUBLISH_PORT=4442 -e SE_EVENT_BUS_SUBSCRIBE_PORT=4443 -e SE_NODE_OVERRIDE_MAX_SESSIONS=true -e SE_NODE_MAX_SESSIONS=1 selenium/node-firefox:4.27
+
+# 4. Wait until http://localhost:4444/status reports "ready": true and lists both nodes
+#    Check that URL in a browser, or run: curl -s http://localhost:4444/status
+#    (in Windows PowerShell 5.1, use curl.exe -s http://localhost:4444/status)
+
+# 5. Run the smoke suite against the local Hub (defaults to Chrome)
+mvn clean test -P smoke "-Dselenium.grid.enabled=true" "-Dselenium.hubHost=localhost"
+
+# 6. Tear down the local Grid and network when finished
+docker rm -f selenium-chrome selenium-firefox selenium-hub
+docker network rm selenium-local-grid
 ```
+
+The Firefox node is registered too; add `"-Dbrowser=firefox"` to the Maven command to run the smoke suite on Firefox. Run step 6 even if an earlier step fails; if cleanup reports a missing container or network, that resource is already removed.
 
 #### 2. Running from an IDE (e.g., IntelliJ, Eclipse)
 
