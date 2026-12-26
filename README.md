@@ -32,7 +32,7 @@ These capabilities are non-blocking and do not affect core test execution.
 - ExtentReports with screenshots and timelines
 - Consolidated HTML dashboards in CI/CD
 - Automated quality gates with configurable thresholds
-- Failure aggregation and status-change-based notifications
+- Failure/unstable email notifications with branch-dependent recipients; main and enhancements are notified on every such build, while other branches are notified when the result changes.
 
 ## 🚀 Getting Started
 
@@ -62,7 +62,7 @@ This mode runs tests on your local browser with automatic driver management. It'
 # Run the smoke suite on your local Chrome browser
 mvn clean test -P smoke -Dselenium.grid.enabled=false
 
-# Run the unit suite (19 tests; no browser required)
+# Run the unit suite (23 tests; no browser required)
 mvn clean test -P unit -DfailIfNoTests=true
 
 # Run the known-limitations suite (expected to exit non-zero while the BlazeDemo limitation persists)
@@ -124,7 +124,7 @@ The framework supports multiple test data formats:
 
 - **Smoke Suite**: Quick validation tests (`testng-smoke.xml`)
 - **Regression Suite**: Comprehensive test coverage (`testng-regression.xml`)
-- **Unit Suite**: 19 unit tests for framework utilities and AI components (`testng-unit.xml`); run with `-P unit`, no browser or Grid required
+- **Unit Suite**: 23 unit tests across five classes for framework utilities and AI components (`testng-unit.xml`); run with `-P unit`, no browser or Grid required
 - **Known Limitations Suite**: Documents a limitation of the shared BlazeDemo application (`testng-known-limitations.xml`); run with `-P known-limitations`
 
 `mvn test -P known-limitations` exits non-zero while BlazeDemo accepts invalid passenger data and navigates to confirmation instead of rejecting it. This is the documented application behavior, not a build configuration error. The suite is not run by Jenkins.

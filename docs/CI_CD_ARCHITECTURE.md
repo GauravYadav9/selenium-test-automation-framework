@@ -15,15 +15,17 @@ Key principles:
 ## 2. Quick Start
 
 ```bash
-# 1. Local Jenkins Setup
+# 1. Local Jenkins Setup (run from the jenkins-controller-setup repository)
+#    Jenkins UI: http://localhost:8086/
 
 For local development and validation, Jenkins is started using Docker Compose
 with a JCasC-enabled configuration:
 
 docker compose up -d
 
-This starts a fully configured Jenkins controller using **Configuration as Code (JCasC)**,
-including plugins, credentials, jobs, and system settings — with no manual UI setup.
+This starts a Jenkins controller configured using **Configuration as Code (JCasC)** for the
+security realm, authorization, Jenkins URL, shared libraries, mailer/email-ext, credentials,
+and Git tool. Plugins are preinstalled by the controller Dockerfile.
 
 This local setup exists to:
 
@@ -31,7 +33,7 @@ This local setup exists to:
 * Ensure consistent Jenkins behavior across environments
 * Validate CI/CD behavior before pushing changes
 
-# 2. Build agents
+# 2. Build agents (run from the framework repository root)
 docker build -f cicd/Dockerfile -t flight-booking-agent:latest .
 docker build -f cicd/Dockerfile-prewarmed -t flight-booking-agent-prewarmed:latest .
 
@@ -96,7 +98,9 @@ Reports + Dashboards + Notifications
 * Determine suite to run (smoke / regression)
 * Conditionally rebuild agent image (if dependencies/Dockerfile changed)
 * Apply branch-based execution rules
+* **Unit Tests:** Runs the Maven unit-test suite (`-P unit`, currently 23 tests) before Selenium Grid startup on configured pipeline branches.
 * Start and validate Selenium Grid
+* **Approval Gate (Regression Only):** Requires manual approval before regression execution on production-candidate branches (`main`/`enhancements`) when `MANUAL_APPROVAL` is enabled; 30-minute timeout.
 * Run tests in **parallel browsers**
 * Collect, merge, and publish reports
 * Notify stakeholders
@@ -109,20 +113,20 @@ Reports + Dashboards + Notifications
 Reusable pipeline logic is extracted into shared library functions:
 
 **Versioning Strategy:**
-- Production Jenkinsfile uses: `@Library('jenkins-pipeline-library@v1.4.0') _`
+- Production Jenkinsfile uses: `@Library('jenkins-pipeline-library@v1.4.3') _`
 - Feature branches can test latest: `@Library('jenkins-pipeline-library@main') _`
 - Shared library is versioned using semantic versioning (vMAJOR.MINOR.PATCH)
 - Tags ensure deterministic builds and instant rollback capability
 
 | Function                  | Responsibility                                  |
 | ------------------------- | ----------------------------------------------- |
-| `getBranchConfig()`       | Branch policies (main, feature, prod-candidate) |
+| `getBranchConfig()`       | Branch policies: active (`main`, `enhancements`), production candidates (`main`, `enhancements`), development (`enhancements`), experimental (`feature/*`, `bugfix/*`, `improvements`), AI analysis (`main`, `enhancements`); computes `pipelineBranches` |
 | `determineTestSuite()`    | Decide smoke vs regression                      |
 | `buildAgentImage()`       | Conditional Docker agent image rebuild (skip if unchanged, self-heal if missing) |
 | `printBuildMetadata()`    | Log build metadata (suite, branch, trigger)     |
 | `startDockerGrid()`       | Start + health-check Selenium Grid              |
 | `stopDockerGrid()`        | Safe cleanup                                    |
-| `checkTestFailures()`     | Quality gate - parse test results, enforce thresholds |
+| `checkTestFailures()`     | TestNG `testng-results.xml` parsing and pass/fail counting only; threshold enforcement is in the `Jenkinsfile` |
 | `generateDashboard()`     | Consolidated HTML dashboard                     |
 | `archiveAndPublishReports()` | Archive artifacts and publish HTML reports   |
 | `sendBuildSummaryEmail()` | Email notifications                             |
@@ -143,7 +147,7 @@ AI analysis is advisory and non-blocking — it runs after the quality gate and 
 
 ### Purpose
 
-Reduce build time and eliminate flaky dependency downloads. Pre-warming also removes network dependencies during test execution, ensuring CI stability is not affected by repository availability.
+Reduce build startup time and dependency-resolution overhead by preloading Maven dependencies and plugins into the pre-warmed agent image.
 
 ### Strategy
 
@@ -188,8 +192,7 @@ Two layered Docker images:
 
 ### Design Highlights
 
-* Unique Docker network per pipeline run
-* Network lifecycle is deterministic: old containers and networks are torn down before each run to prevent stale connectivity issues
+* Docker Grid resource isolation: The Grid network is named using the branch name (`selenium-grid-${BRANCH_NAME}`), while the Docker Compose project is derived from the Jenkins job name. `disableConcurrentBuilds()` prevents overlapping executions of the same Jenkins job. Grid startup performs best-effort pre-cleanup before creating the network and starting the containers. Network naming is branch-scoped rather than unique per pipeline run.
 * Controlled max sessions per browser
 * `/dev/shm` mounting to prevent browser crashes
 * Health checks before test execution
@@ -197,7 +200,6 @@ Two layered Docker images:
 **Result**
 
 * Reliable parallel execution
-* No cross-build interference
 * Easy horizontal scaling (add nodes)
 
 ---
@@ -206,22 +208,24 @@ Two layered Docker images:
 
 1. Conditional agent image rebuild (skipped if no dependency/Dockerfile changes detected)
 2. Jenkins spins up pre-warmed agent
-3. Selenium Grid is started and validated
-4. Tests execute in parallel:
+3. **Unit Tests:** Runs the Maven unit-test suite (`-P unit`, currently 23 tests) before Selenium Grid startup on configured pipeline branches.
+4. Selenium Grid is started and validated
+5. **Approval Gate (Regression Only):** Requires manual approval before regression execution on production-candidate branches (`main`/`enhancements`) when `MANUAL_APPROVAL` is enabled; 30-minute timeout.
+6. Tests execute in parallel:
 
    * Chrome
    * Firefox
 
    Parallelism is at the Jenkins pipeline stage level — each browser runs in its own Docker container simultaneously.
 
-5. Each browser:
+7. Each browser:
 
    * Uses its own workspace (`main` and `main@2`)
    * Generates isolated reports and surefire XMLs
    * Surefire reports are isolated per browser via POM binding (-Dsurefire.reportsDirectory=target/{browser}/surefire-reports),
      with an OS-level bash mv step providing an additional safety net should report routing differ across environments.
    * Logs are renamed per browser (`chrome-automation.log`, `firefox-automation.log`) before stashing
-6. Results are stashed, unstashed, and aggregated:
+8. Results are stashed, unstashed, and aggregated:
    * Surefire XMLs exist at distinct paths — no overwrite collision
    * Per-browser logs are concatenated into a single `automation.log` for AI analysis context
 
@@ -238,7 +242,8 @@ Two layered Docker images:
 ### Failure Aggregation
 
 * Failures collected across threads
-* Single failure summary file
+* **Each browser execution writes its own failure summary file**
+* **Dashboard and email aggregate the browser-specific summaries**
 * Used for dashboards and email alerts
 
 ---
@@ -249,10 +254,10 @@ Two layered Docker images:
 
 * HTML summary
 * Links to reports
-* Branch-specific recipient lists
-
-	* Feature branches → Development team
-	* Protected branches (main / release) → Release stakeholders
+* Failure/unstable email notifications with branch-dependent recipients:
+  * Production-candidate branches (`main`, `enhancements`) use `recipient-email-list` and are notified on every `UNSTABLE` or `FAILURE` build.
+  * Other branches (`feature/*`, `bugfix/*`, `improvements`) use `dev-recipient-email-list` and are notified only when the result changes from the previous build.
+* No email is sent for `SUCCESS` builds (a `SUCCESS` template exists in `sendBuildSummaryEmail()`, but the pipeline invokes it only on `UNSTABLE`/`FAILURE`).
 
 ### Qase Integration
 
@@ -288,24 +293,24 @@ Two layered Docker images:
 
 ### Purpose
 
-Automated validation of test results to prevent broken code from progressing through the pipeline.
+Automated validation of test results. Threshold breaches mark the build `UNSTABLE`; on production-candidate branches (`main`, `enhancements`) the build is converted to `FAILURE`.
 
 ### Implementation
 
-* **Threshold-based enforcement**: Configurable via `QUALITY_GATE_THRESHOLD` Jenkins parameter
-* **Dual-format XML parsing**: Supports both JUnit (surefire) and TestNG reports
+* **Threshold-based enforcement:** Evaluated in the Jenkinsfile `post { always }` block after `checkTestFailures()` returns counts; `QUALITY_GATE_THRESHOLD` choices are `0`, `1`, `2`, and `5` (default `0`). A build is marked `UNSTABLE` when failures exceed the threshold.
+* **TestNG XML parsing:** Reads `testng-results.xml` and counts passed and failed non-configuration test methods.
+* **Result counts:** Returns `total`, `failures`, and `errors`; skipped methods are excluded from `total`, and `errors` remains `0`.
 * **Parallel result aggregation**: Combines Chrome + Firefox test results from isolated surefire directories
 * **Defense-in-depth isolation**: POM binding ensures Maven writes to `target/{browser}/surefire-reports/`; bash `mv` commands guarantee isolation regardless of Maven's CLI property resolution behavior
-* **Branch-specific policies**:
-  * Feature branches → UNSTABLE (allows continued development)
-  * Protected branches → FAILURE (prevents merges)
+* **Branch-specific conversion:** `post { unstable }` calls `error(...)` only for `productionCandidateBranches` (`main`, `enhancements`), converting `UNSTABLE` to `FAILURE`; other test-running branches (`feature/*`, `bugfix/*`, `improvements`) remain `UNSTABLE`.
+* **No tests found:** `FAIL_ON_NO_TESTS` (default `true`) marks the build `UNSTABLE` when zero tests are parsed.
 
 ### Key Features
 
 * Type-safe parameter conversion
 * Handles "no tests found" scenarios
 * Clear console logging with emojis for visibility
-* Smart email notifications (only on status changes)
+* Email notifications on `UNSTABLE`/`FAILURE` builds - production-candidate branches always; other branches on result change.
 
 ---
 

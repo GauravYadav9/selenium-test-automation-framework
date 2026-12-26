@@ -16,14 +16,14 @@ This document outlines the policies, behaviors, and operational procedures for t
 
 - **FAILURE (Red)**: The build is marked as failed. This occurs when:
   - A critical infrastructure or script error occurs in any stage (build stops immediately).
-  - Test failures exceed the quality gate threshold on a protected branch (main, enhancements), after all tests complete.
-- **UNSTABLE (Yellow)**: The build completes all stages, but test failures exceed the configured quality gate threshold on feature branches. This allows development to continue while clearly surfacing test issues.
+  - Test failures exceed the quality gate threshold on a production-candidate branch (`main`, `enhancements`); after all tests complete, the `UNSTABLE` result is converted to `FAILURE`.
+- **UNSTABLE (Yellow)**: Test failures exceed the configured quality gate threshold on other test-running branches (`feature/*`, `bugfix/*`, `improvements`). These builds remain `UNSTABLE`, allowing development to continue while clearly surfacing test issues.
 
 ### Test Execution Strategy
 
-- **smoke suite**: A small set of critical-path tests. Runs automatically on pushes to all branches.
+- **smoke suite**: A small set of critical-path tests. Runs by default on configured pipeline branches; other branches skip the pipeline stages.
 - **regression suite**: A comprehensive suite of all tests. Intended to be run on protected branches before a release.
-- **unit suite**: 19 unit tests for framework utilities and AI components (`MaskingUtilTest`, `AiFailureAnalyzerTest`, `AiDataGeneratorTest`). Runs in the `Unit Tests` stage before the Grid starts; no browser is required.
+- **unit suite**: 23 unit tests for framework utilities and AI components (`MaskingUtilTest`, `AiFailureAnalyzerTest`, `AiDataGeneratorTest`, `AiTestSummaryGeneratorTest`, `AiModelFactoryTest`). Runs in the `Unit Tests` stage before the Grid starts; no browser is required.
 - **known-limitations suite**: Documents a known limitation of the shared BlazeDemo application. Not part of smoke, regression, or normal Jenkins builds; expected to fail while the limitation persists.
 - **Parallel Execution**: Cross-browser execution is achieved via Jenkins parallel stages, where each browser runs in a separate Docker container connected to the same Selenium Grid.
 
@@ -31,8 +31,8 @@ This document outlines the policies, behaviors, and operational procedures for t
 
 1. **Determine Suite** — Selects smoke or regression based on branch and parameters
 2. **Build Agent Image** — Conditionally rebuilds the Docker agent image if dependency or Dockerfile changes are detected; skips if current
-3. **Unit Tests** — Runs the `unit` suite (19 tests) in the prewarmed agent image; a non-zero Maven exit fails the stage before the Grid starts
-4. **Initialize & Start Grid** — Creates isolated Docker network, starts Selenium Grid, validates health
+3. **Unit Tests** — Runs the `unit` suite (23 tests) in the prewarmed agent image; a non-zero Maven exit fails the stage before the Grid starts
+4. **Initialize & Start Grid** — Creates the branch-scoped Docker network (`selenium-grid-${BRANCH_NAME}`), starts Selenium Grid, validates health.
 5. **Approval Gate** — Optional manual approval for regression on protected branches
 6. **Parallel Tests** — Chrome and Firefox execute simultaneously in separate containers
 7. **Artifact Isolation** — Per-browser surefire reports are isolated (POM binding + bash mv); per-browser logs are renamed and stashed
@@ -40,7 +40,7 @@ This document outlines the policies, behaviors, and operational procedures for t
 9. **Quality Gate** — Evaluates aggregated test results against threshold
 10. **AI Analysis** — Optional, non-blocking failure analysis (branch-gated)
 11. **Notifications** — Email sent on status changes; Qase results published
-12. **Cleanup** — Grid shutdown, container removal, workspace cleanup (guaranteed)
+12. **Cleanup** — Best-effort Grid shutdown and container removal; the external network and Jenkins workspace are not removed post-run.
 
 ## 3. Pipeline Features
 
@@ -62,11 +62,11 @@ The following parameters are available when running a build manually in Jenkins:
 The pipeline includes an automated quality gate that validates test results after every run:
 
 - **Threshold-Based Enforcement**: Configurable via `QUALITY_GATE_THRESHOLD` parameter (0, 1, 2, or 5 failures)
-- **Dual-Format Support**: Parses both JUnit (surefire) and TestNG XML reports accurately
+- **TestNG XML parsing:** Reads `testng-results.xml` and counts passed and failed non-configuration test methods. Skipped methods are excluded from `total`, and `errors` remains `0`.
 - **Parallel Aggregation**: Combines results from Chrome + Firefox executions
 - **Branch-Specific Policies**:
-  - **Feature branches**: Exceeding threshold marks build as `UNSTABLE` (allows continued development)
-  - **Protected branches** (main, enhancements): Exceeding threshold marks build as `FAILURE` (prevents bad merges)
+  - **Threshold evaluation:** Evaluated in the Jenkinsfile `post { always }` block after `checkTestFailures()` returns counts. A threshold breach marks the build `UNSTABLE`.
+  - **Branch-specific conversion:** `post { unstable }` calls `error(...)` only for production-candidate branches (`main`, `enhancements`), converting `UNSTABLE` to `FAILURE`; other test-running branches (`feature/*`, `bugfix/*`, `improvements`) remain `UNSTABLE`.
 
 **Quality Gate Output Example:**
 
@@ -89,16 +89,16 @@ When disabled for a branch, the pipeline logs: `AI Failure Analysis: Disabled fo
 
 ### Notifications
 
-- **Email**: Sent when build status changes (e.g., SUCCESS → UNSTABLE). Includes quality gate summary and test failure details.
+- **Email**: Sent for `UNSTABLE` and `FAILURE` builds only; no email is sent for `SUCCESS` builds. Production-candidate branches (`main`, `enhancements`) use `recipient-email-list` and are notified on every such build; other branches use `dev-recipient-email-list` and are notified only when the build result changes from the previous build (e.g., `SUCCESS` → `UNSTABLE`). Includes collected test failure summaries and a link to the Test Dashboard.
 - **Qase**: Test run results are automatically published to your Qase project.
 
-### Guaranteed Cleanup
+### Cleanup
 
-The pipeline ensures that all resources are properly shut down after every run, regardless of the build's outcome. This includes:
+The `post { cleanup }` block runs regardless of the build result and attempts to shut down Selenium Grid containers. Resource cleanup is best-effort rather than guaranteed:
 
-- Selenium Grid shutdown
-- Docker container removal
-- Jenkins workspace cleanup
+- **Grid containers:** The Compose project is stopped and its containers are removed through `docker-compose down`. Cleanup exceptions are logged; successful removal is not independently verified.
+- **External Docker network:** The branch-scoped network (`selenium-grid-${BRANCH_NAME}`) remains after the current build. The next Grid startup attempts to remove it during pre-cleanup.
+- **Jenkins workspace:** Workspace cleanup is not performed after the current build. `cleanWs()` executes at the beginning of the Unit Tests and Chrome/Firefox browser stages on configured pipeline branches.
 
 ## 4. Performance Optimizations
 
@@ -109,7 +109,7 @@ The pipeline includes several performance enhancements to balance speed and reli
 **Conditional durability settings:**
 
 - **Main branch:** `SURVIVABLE_NONATOMIC` - Balance of crash recovery and performance
-- **Feature branches:** `PERFORMANCE_OPTIMIZED` - Maximum speed, minimal metadata overhead
+- **All other branches (including `enhancements`, `feature/*`, `bugfix/*`, `improvements`):** `PERFORMANCE_OPTIMIZED` - Maximum speed, minimal metadata overhead
 
 **Trade-off:** Feature builds cannot resume after crash but execute 20-30% faster. Acceptable since re-runs are cheap for CI tests.
 
@@ -126,7 +126,8 @@ The pipeline includes several performance enhancements to balance speed and reli
 ### Other Optimizations
 
 - **disableConcurrentBuilds**: Prevents resource conflicts with Selenium Grid
-- **JVM heap sizing**: 3GB with G1GC for stable performance with ~400 plugins
+- **Jenkins controller JVM sizing:** The controller container is configured with an initial heap of 1 GB (`-Xms1g`), a maximum heap of 3 GB (`-Xmx3g`), G1GC (`-XX:+UseG1GC`), and a target maximum GC pause time of 200 ms (`-XX:MaxGCPauseMillis=200`).
+- **Controller plugins:** The controller image installs the explicitly pinned plugins listed in `jenkins-controller-setup/plugins.txt`.
 
 ## 5. The Build Environment
 
@@ -154,7 +155,7 @@ For manual rebuilds (e.g., during local development), rebuild after:
 # Run the default (smoke) test suite on default chrome browser
 mvn clean test -Dselenium.grid.enabled=false
 
-# Run the unit suite (19 tests; no browser or Grid required)
+# Run the unit suite (23 tests; no browser or Grid required)
 mvn clean test -P unit -DfailIfNoTests=true
 
 # Run the known-limitations suite (expected to exit non-zero while the BlazeDemo limitation persists)
@@ -188,7 +189,8 @@ The following credential IDs must be available in Jenkins for the pipeline to fu
 (these are provisioned centrally via Jenkins Configuration as Code):
 
 - `qase-api-token`: API token for publishing test results to Qase.
-- `recipient-email-list`: Distribution list used for pipeline notifications.
+- `recipient-email-list`: Distribution list used for pipeline notifications on `main` and `enhancements`.
+- `dev-recipient-email-list`: Distribution list used for pipeline notifications on branches other than `main` and `enhancements`.
 
 ## 8. Troubleshooting
 

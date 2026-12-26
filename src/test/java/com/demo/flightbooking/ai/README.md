@@ -27,7 +27,7 @@ This framework categorizes Generative AI into two distinct contexts: **Determini
 |---|---|---|
 | **Failure Root Cause Analysis** | `CI/CD Pipeline` | Runs automatically post-build in Jenkins. Highly constrained prompts extract stack traces and summarize failures. Advisory and non-blocking. |
 | **Test Scenario Generation** | `Local / CLI` | Used by QA engineers during sprint planning to generate edge-case scenarios from PRDs. Kept out of CI/CD to prevent non-deterministic pipeline behavior. |
-| **Test Data Generation** | `Local / CLI` | Used locally to seed complex passenger profiles (JSON/CSV) before committing test data to version control. |
+| **Test Data Generation** | `Local / CLI` | Used locally to seed complex passenger profiles (CSV) before committing test data to version control. |
 | **Executive Test Summary** | `Local / CLI` | Run on-demand by QA leads to generate human-readable sprint summaries for non-technical stakeholders. |
 
 > **Architectural Note:** Generative AI tools that create tests or data are deliberately kept out of the
@@ -39,7 +39,9 @@ This framework categorizes Generative AI into two distinct contexts: **Determini
 
 ## Execution Flow (Simplified)
 
-Test Execution → Reports Generated → AI Analysis (Failure / Summary) → Output Artifacts
+**CI/CD:** Test Execution → Reports Generated → AI Failure Analysis (on `main`/`enhancements` when failures occur) → Output Artifacts.
+
+**Local / CLI:** Executive Test Summary, Test Data Generation, and Test Scenario Generation run on demand.
 
 ---
 
@@ -56,7 +58,7 @@ Test Execution → Reports Generated → AI Analysis (Failure / Summary) → Out
 
 ### Test Data Generation
 
-Generates edge-case and boundary passenger data via LLM with strict JSON Schema adherence.
+Generates edge-case and boundary passenger data via LLM as structured `PassengerData` records, with prompt-enforced field constraints. JSON schema response formatting is enabled only for Ollama, not OpenAI.
 Outputs to CSV for consumption by TestNG DataProviders.
 
 | Class | Role |

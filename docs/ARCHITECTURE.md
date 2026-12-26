@@ -87,7 +87,7 @@
 - **Location**: `src/test/java/com/demo/flightbooking/listeners/`
 - **Components**:
   - `TestListener`: Custom TestNG listener with `instanceof` pattern matching for retry decisions, screenshot capture on final failures only
-  - `RetryAnalyzer`: Configurable retry logic with `ConcurrentHashMap` for thread safety, retryable/non-retryable exception classification, cause-chain traversal. Retries are limited to transient infrastructure issues (e.g., `TimeoutException`, `StaleElementReferenceException`); application-level assertion failures are never retried to avoid masking real defects.
+  - `RetryAnalyzer`: Configurable retry logic with `ConcurrentHashMap` for thread safety, retryable/non-retryable exception classification, cause-chain traversal. Retry decisions follow fixed exception classifications: known retryable infrastructure/timing exceptions are retried within the configured retry budget, assertion failures and other explicitly non-retryable exceptions are never retried, and unknown exceptions receive at most one fallback retry.
 - **Features**:
   - Screenshot capture on final failure (intermediate retries suppressed)
   - ExtentReports integration
@@ -148,7 +148,7 @@
 
 ### 4. Strategy Pattern
 
-- `RetryAnalyzer`: Classifies exceptions as retryable (infrastructure) vs non-retryable (application)
+- `RetryAnalyzer`: Classifies exceptions as retryable, non-retryable, or unknown, with at most one fallback retry for unknown exceptions.
 
 ## Best Practices
 
@@ -162,7 +162,7 @@
 
 - Meaningful error messages
 - Screenshot on final failure only (intermediate retry failures suppressed)
-- Sensitive data masking in all log output
+- Sensitive data masking to reduce exposure of confidential information in logs and AI inputs
 
 ### 3. Logging
 
