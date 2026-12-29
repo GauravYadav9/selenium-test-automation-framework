@@ -1,4 +1,4 @@
-@Library('jenkins-pipeline-library@v1.4.3') _
+@Library('jenkins-pipeline-library@v1.4.4') _
 
 def branchConfig = getBranchConfig()
 
@@ -31,7 +31,7 @@ options {
         choice(name: 'SUITE_NAME', choices: ['smoke', 'regression'], description: 'Select suite (only applies to manual runs).')
         choice(name: 'TARGET_ENVIRONMENT', choices: ['QA', 'STAGING', 'PRODUCTION'], description: 'Select test environment.')
         booleanParam(name: 'MANUAL_APPROVAL', defaultValue: false, description: 'Only relevant if "regression" is selected. Ignored for "smoke".')
-        string(name: 'QASE_TEST_CASE_IDS', defaultValue: '', description: 'Optional: Override default Qase IDs.')
+        booleanParam(name: 'ENABLE_QASE', defaultValue: false, description: 'Publish Chrome and Firefox results to Qase on production-candidate branches.')
     choice(name: 'QUALITY_GATE_THRESHOLD', choices: ['0', '1', '2', '5'], description: 'Max test failures before quality gate fails')
     booleanParam(name: 'FAIL_ON_NO_TESTS', defaultValue: true, description: 'Mark build UNSTABLE if no test results found')
     }
@@ -254,23 +254,46 @@ post {
 
                     checkout scm
 
-                    // Qase TMS integration (production branches only)
-                    if (env.BRANCH_NAME in branchConfig.productionCandidateBranches) {
-                        echo "Running Qase update for production-candidate branch..."
-                        try {
-                            def qaseConfig = readJSON file: 'cicd/qase_config.json'
-                            def suiteSettings = qaseConfig[env.SUITE_TO_RUN]
-                            if (suiteSettings) {
-                                def qaseIds = (params.QASE_TEST_CASE_IDS?.trim()) ? params.QASE_TEST_CASE_IDS : suiteSettings.testCaseIds
-                                updateQase(
+                    // Optional Qase reporting (production-candidate branches only)
+                    if (params.ENABLE_QASE == true) {
+                        if (env.BRANCH_NAME in branchConfig.productionCandidateBranches) {
+                            echo "Running optional Qase reporting for production-candidate branch..."
+                            def qaseResult = null
+                            try {
+                                qaseResult = updateQase(
                                     projectCode: 'FB',
                                     credentialsId: 'qase-api-token',
-                                    testCaseIds: qaseIds
+                                    configFile: 'cicd/qase_config.json',
+                                    suiteName: env.SUITE_TO_RUN
                                 )
+                            } catch (err) {
+                                echo "Qase reporting failed: ${err.getMessage()}"
+                                qaseResult = [success: false]
                             }
-                        } catch (err) {
-                            echo "Qase update failed: ${err.getMessage()}"
+                            def qaseOutcome = (qaseResult?.success == true) ? 'SUCCESS' : 'FAILED'
+                            echo "Qase Reporting: ${qaseOutcome}"
+                            try {
+                                archiveArtifacts artifacts: 'qase-reporting-status.json', allowEmptyArchive: true
+                            } catch (err) {
+                                echo "Could not archive Qase reporting status: ${err.getMessage()}"
+                            }
+                            try {
+                                def currentDescription = currentBuild.description ?: ''
+                                def qaseLine = "Qase Reporting: ${qaseOutcome}"
+                                if (currentDescription.contains('Qase Reporting:')) {
+                                    currentDescription = currentDescription.replaceAll(/Qase Reporting: (SUCCESS|FAILED)/, qaseLine)
+                                } else {
+                                    currentDescription = currentDescription ? "${currentDescription} | ${qaseLine}" : qaseLine
+                                }
+                                currentBuild.description = currentDescription
+                            } catch (err) {
+                                echo "Could not update build description with Qase status: ${err.getMessage()}"
+                            }
+                        } else {
+                            echo "Qase Reporting: SKIPPED (branch '${env.BRANCH_NAME}' is not a production-candidate branch)"
                         }
+                    } else {
+                        echo "Qase Reporting: SKIPPED (ENABLE_QASE=false)"
                     }
 
                     // Conditional email notifications

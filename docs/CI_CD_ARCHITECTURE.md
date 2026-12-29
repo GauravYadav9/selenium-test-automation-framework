@@ -104,7 +104,7 @@ Reports + Dashboards + Notifications
 * Run tests in **parallel browsers**
 * Collect, merge, and publish reports
 * Notify stakeholders
-* Update test management (Qase)
+* Attempt optional Qase reporting only when explicitly enabled (`ENABLE_QASE=true`) on production-candidate branches; reporting status is separate from build status
 
 ---
 
@@ -113,7 +113,7 @@ Reports + Dashboards + Notifications
 Reusable pipeline logic is extracted into shared library functions:
 
 **Versioning Strategy:**
-- Production Jenkinsfile uses: `@Library('jenkins-pipeline-library@v1.4.3') _`
+- Production Jenkinsfile uses: `@Library('jenkins-pipeline-library@v1.4.4') _`
 - Feature branches can test latest: `@Library('jenkins-pipeline-library@main') _`
 - Shared library is versioned using semantic versioning (vMAJOR.MINOR.PATCH)
 - Tags ensure deterministic builds and instant rollback capability
@@ -130,7 +130,7 @@ Reusable pipeline logic is extracted into shared library functions:
 | `generateDashboard()`     | Consolidated HTML dashboard                     |
 | `archiveAndPublishReports()` | Archive artifacts and publish HTML reports   |
 | `sendBuildSummaryEmail()` | Email notifications                             |
-| `updateQase()`            | Push results to Qase                            |
+| `updateQase()`            | Optional Qase Results API reporting for Chrome/Firefox (called only when enabled): validates mapping and browser XMLs, creates one run per browser, posts one aggregated result per mapped method, and verifies completion/results by read-back; non-blocking with separate status artifact |
 | `analyzeFailuresWithAi()` | AI-powered failure root cause analysis (branch-gated, advisory-only) |
 
 AI analysis is advisory and non-blocking — it runs after the quality gate and does not affect pipeline success or failure.
@@ -259,11 +259,13 @@ Two layered Docker images:
   * Other branches (`feature/*`, `bugfix/*`, `improvements`) use `dev-recipient-email-list` and are notified only when the result changes from the previous build.
 * No email is sent for `SUCCESS` builds (a `SUCCESS` template exists in `sendBuildSummaryEmail()`, but the pipeline invokes it only on `UNSTABLE`/`FAILURE`).
 
-### Qase Integration
+### Qase Reporting (Optional)
 
-* Suite-based configuration (`cicd/qase_config.json`)
-* Automatic publishing of results
-* Optional override via Jenkins parameter
+* Disabled by default (`ENABLE_QASE=false`); when disabled or absent, no Qase API calls or credentials are used. When enabled, reporting is limited to production-candidate branches (`main`, `enhancements`) and uses the existing `qase-api-token` credential through a masked binding.
+* Uses the documented Qase Results API with explicit per-suite method-to-case mapping in `cicd/qase_config.json` (smoke: FB-1/FB-2; regression: FB-3/FB-4). No `@QaseId` annotations or legacy TestNG XML upload endpoint are used.
+* Pre-validates the selected mapping and both expected browser `testng-results.xml` files before creating any Qase run. Chrome and Firefox are reported in separate Qase runs (two runs per enabled build, subject to the free-plan quota), with one aggregated result per mapped test method (any `FAIL` → `failed`; no `FAIL` with at least one `PASS` → `passed`; all `SKIP` → `skipped`; configuration methods excluded).
+* Reporting health is separate from build status. Qase reporting failures never mark the build `UNSTABLE` or `FAILURE`; the console and build description show `Qase Reporting: SUCCESS` or `Qase Reporting: FAILED`, and the archived `qase-reporting-status.json` artifact records the structured per-browser status. Reporting success requires read-back confirmation that both runs completed with the expected result statuses.
+* Qase acceptance/display of `skipped` results remains **unverified** pending controlled verification and is never converted to `passed`. No automatic retry, cleanup or rollback is performed.
 
 ---
 

@@ -39,7 +39,7 @@ This document outlines the policies, behaviors, and operational procedures for t
 8. **Report Aggregation** — Surefire XMLs from both browsers are unstashed to distinct paths; per-browser logs are concatenated into a single `automation.log` for AI context
 9. **Quality Gate** — Evaluates aggregated test results against threshold
 10. **AI Analysis** — Optional, non-blocking failure analysis (branch-gated)
-11. **Notifications** — Email sent on status changes; Qase results published
+11. **Notifications** — Email sent on status changes; optional Qase reporting is attempted only when enabled on production-candidate branches, with separate reporting status
 12. **Cleanup** — Best-effort Grid shutdown and container removal; the external network and Jenkins workspace are not removed post-run.
 
 ## 3. Pipeline Features
@@ -53,7 +53,7 @@ The following parameters are available when running a build manually in Jenkins:
 | SUITE_NAME | smoke, regression | Selects the TestNG suite to execute. |
 | TARGET_ENVIRONMENT | QA, STAGING, PRODUCTION | Specifies the test environment configuration to use. |
 | MANUAL_APPROVAL | true, false | If true, pauses the pipeline for manual approval before running regression tests on protected branches. |
-| QASE_TEST_CASE_IDS | String of IDs | (Optional) A comma-separated list of Qase Test Case IDs to update, overriding the defaults. |
+| ENABLE_QASE | true, false | Optional Qase reporting switch. Default is false; when false or absent, no Qase API calls or credentials are used. When true on production-candidate branches, reporting is attempted and its status is recorded separately from the Jenkins build result. |
 | QUALITY_GATE_THRESHOLD | 0, 1, 2, 5 | Maximum number of test failures allowed before the quality gate fails. Default is 0 (zero tolerance). |
 | FAIL_ON_NO_TESTS | true, false | If true, marks the build as UNSTABLE when no test results are found. Default is true. |
 
@@ -90,7 +90,9 @@ When disabled for a branch, the pipeline logs: `AI Failure Analysis: Disabled fo
 ### Notifications
 
 - **Email**: Sent for `UNSTABLE` and `FAILURE` builds only; no email is sent for `SUCCESS` builds. Production-candidate branches (`main`, `enhancements`) use `recipient-email-list` and are notified on every such build; other branches use `dev-recipient-email-list` and are notified only when the build result changes from the previous build (e.g., `SUCCESS` → `UNSTABLE`). Includes collected test failure summaries and a link to the Test Dashboard.
-- **Qase**: Test run results are automatically published to your Qase project.
+- **Qase (optional, disabled by default)**: When `ENABLE_QASE=false` or absent, no Qase API calls or credentials are used. When enabled on production-candidate branches (`main`, `enhancements`), the pipeline uses the documented Qase Results API and the explicit per-suite method-to-case mapping in `cicd/qase_config.json` (smoke: FB-1/FB-2; regression: FB-3/FB-4). The selected mapping and both expected browser `testng-results.xml` files are validated before any Qase run is created. Chrome and Firefox are reported in separate runs (two runs per enabled build, subject to the Qase free-plan quota), with one aggregated result per mapped test method. Reporting success is recorded only after read-back confirms both runs completed with the expected result statuses. Qase reporting failures are non-blocking and separately visible in the console and build description (`Qase Reporting: FAILED`) and in the structured archived `qase-reporting-status.json` artifact; Qase alone never marks the build `UNSTABLE` or `FAILURE`.
+
+  **Qase status semantics:** Any `FAIL` invocation for a mapped method aggregates to `failed`; with no `FAIL` and at least one `PASS`, it aggregates to `passed` (including mixed `PASS`/`SKIP`); all `SKIP` aggregates to `skipped`. Configuration methods are excluded. A failed test outcome with accepted uploads is still a successful reporting result (the Qase run shows failed cases); reporting health is separate from test outcome. Qase acceptance/display of `skipped` results remains **unverified** pending controlled verification and is never converted to `passed`. No automatic retry, cleanup or rollback is performed.
 
 ### Cleanup
 
@@ -188,7 +190,7 @@ The pipeline relies on a Jenkins Shared Library for reusable functions.
 The following credential IDs must be available in Jenkins for the pipeline to function correctly
 (these are provisioned centrally via Jenkins Configuration as Code):
 
-- `qase-api-token`: API token for publishing test results to Qase.
+- `qase-api-token`: API token used only when optional Qase reporting is enabled (`ENABLE_QASE=true`) on production-candidate branches; the token is masked and never logged.
 - `recipient-email-list`: Distribution list used for pipeline notifications on `main` and `enhancements`.
 - `dev-recipient-email-list`: Distribution list used for pipeline notifications on branches other than `main` and `enhancements`.
 

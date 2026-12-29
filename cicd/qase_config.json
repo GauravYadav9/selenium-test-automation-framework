@@ -1,8 +1,30 @@
 {
   "smoke": {
-    "testCaseIds": "[1,2]"
+    "methods": [
+      {
+        "testClass": "com.demo.flightbooking.tests.booking.EndToEndBookingTest",
+        "testMethod": "testAllValidRoutesFromCsv",
+        "caseId": 1
+      },
+      {
+        "testClass": "com.demo.flightbooking.tests.booking.EndToEndBookingTest",
+        "testMethod": "testEndToEndBookingFromJson",
+        "caseId": 2
+      }
+    ]
   },
   "regression": {
-    "testCaseIds": "[3]"
+    "methods": [
+      {
+        "testClass": "com.demo.flightbooking.tests.booking.EndToEndBookingTest",
+        "testMethod": "testAllValidRoutesFromCsv",
+        "caseId": 3
+      },
+      {
+        "testClass": "com.demo.flightbooking.tests.booking.EndToEndBookingTest",
+        "testMethod": "testEndToEndBookingFromJson",
+        "caseId": 4
+      }
+    ]
   }
 }
