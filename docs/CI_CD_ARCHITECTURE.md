@@ -113,7 +113,7 @@ Reports + Dashboards + Notifications
 Reusable pipeline logic is extracted into shared library functions:
 
 **Versioning Strategy:**
-- Production Jenkinsfile uses: `@Library('jenkins-pipeline-library@v1.4.4') _`
+- Production Jenkinsfile uses: `@Library('jenkins-pipeline-library@v1.4.5') _`
 - Feature branches can test latest: `@Library('jenkins-pipeline-library@main') _`
 - Shared library is versioned using semantic versioning (vMAJOR.MINOR.PATCH)
 - Tags ensure deterministic builds and instant rollback capability
