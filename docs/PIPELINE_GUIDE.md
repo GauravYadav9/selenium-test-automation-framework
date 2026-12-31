@@ -44,6 +44,23 @@ This document outlines the policies, behaviors, and operational procedures for t
 
 ## 3. Pipeline Features
 
+### Scheduled Runs (Nightly Regression)
+
+Nightly regression is scheduled on **`main` only** using the Declarative `triggers` block:
+
+```groovy
+triggers {
+    cron(env.BRANCH_NAME == 'main' ? 'H 2 * * *' : '')
+}
+```
+
+- `main` registers the `H 2 * * *` timer (once per day during the 02:00 UTC hour; Jenkins uses the controller timezone, observed as `Etc/UTC`).
+- `enhancements`, `feature/*`, `bugfix/*`, and `improvements` receive an empty schedule and remain manual-only.
+- Manual runs and parameter-driven suite selection are unchanged: timer-triggered runs on `main` map to `regression` through `determineTestSuite()`, while manual runs use `SUITE_NAME` (default `smoke`).
+- The controller's multibranch folder scan (`PeriodicFolderTrigger`, observed as `H H/4 * * *`) is separate from this build schedule and is unchanged.
+
+**Stale trigger cleanup after promotion:** Jenkins applies Declarative `triggers` when a branch job runs the updated `Jenkinsfile`; pushing the change alone does not rewrite existing branch job triggers. If `enhancements` previously ran the old unconditional cron, its `TimerTrigger` can remain until that branch runs the updated `Jenkinsfile` once or the old trigger is cleared. After promotion, verify from Jenkins that `main` has `TimerTrigger` (`H 2 * * *`) and `enhancements` has no active timer (an empty-spec `TimerTrigger` or no trigger), then record the result. The empty-schedule behaviour is not live-verified yet.
+
 ### Manual Triggers & Parameters
 
 The following parameters are available when running a build manually in Jenkins:
